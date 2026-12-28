@@ -1,0 +1,39 @@
+{
+  "name": "antigravity-pet",
+  "version": "1.0.0",
+  "description": "Free, open-source floating desktop companion & native Antigravity plugin with live status, inline tool approvals, response previews, and follow-up prompt queueing.",
+  "type": "module",
+  "main": "src/main/main.mjs",
+  "bin": {
+    "antigravity-pet": "./bin/cli.mjs"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "install-plugin": "node ./bin/cli.mjs install",
+    "uninstall-plugin": "node ./bin/cli.mjs uninstall",
+    "demo": "node ./bin/cli.mjs demo",
+    "status": "node ./bin/cli.mjs status"
+  },
+  "keywords": [
+    "antigravity",
+    "desktop-pet",
+    "companion",
+    "electron",
+    "mcp",
+    "hooks",
+    "ai-agent"
+  ],
+  "author": "felipenugo",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/felipenugo/antigravity-pet.git"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "electron": "^35.0.0"
+  }
+}
