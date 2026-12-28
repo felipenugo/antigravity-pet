@@ -102,7 +102,7 @@ test('server handles lifecycle hooks and auto-mode passthrough', async () => {
         toolCall: { id: 't1', name: 'run_command', args: { CommandLine: 'npm test' } },
       },
     });
-    assert.deepEqual(preTool.json, {});
+    assert.deepEqual(preTool.json, { decision: 'allow' });
     assert.equal(srv.getPublicState().status, 'working');
 
     const postTool = await postJson(`${base}/api/hook`, {
@@ -151,7 +151,7 @@ test('smart gate auto-allows read-only tools and gates mutating tools', async ()
         toolCall: { id: 'r1', name: 'read_file', args: { Path: 'README.md' } },
       },
     });
-    assert.deepEqual(readRes.json, {});
+    assert.deepEqual(readRes.json, { decision: 'allow' });
 
     // Mutating command should wait for approval.
     const pendingPromise = postJson(`${base}/api/hook`, {
@@ -182,7 +182,7 @@ test('smart gate auto-allows read-only tools and gates mutating tools', async ()
         toolCall: { id: 'c2', name: 'run_command', args: { CommandLine: 'npm test' } },
       },
     });
-    assert.deepEqual(secondCall.json, {});
+    assert.deepEqual(secondCall.json, { decision: 'allow' });
 
     // A different mutating tool is still gated; test Deny with reason.
     const denyPromise = postJson(`${base}/api/hook`, {
