@@ -1,0 +1,92 @@
+import { spawn } from 'node:child_process';
+
+function runProcess(cmd, args, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (ok, error = null) => {
+      if (settled) return;
+      settled = true;
+      resolve({ ok, error });
+    };
+
+    let child;
+    try {
+      child = spawn(cmd, args, {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+    } catch (err) {
+      done(false, String(err?.message || err));
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // ignore
+      }
+      done(false, 'timeout');
+    }, timeoutMs);
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      done(false, String(err?.message || err));
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      done(code === 0, code === 0 ? null : `exit code ${code}`);
+    });
+  });
+}
+
+/**
+ * Restore and focus the running Antigravity desktop window.
+ * Supports Windows (Win32 P/Invoke via PowerShell), macOS (osascript), and Linux (wmctrl/xdotool).
+ * @returns {Promise<{ ok: boolean, platform: string, error?: string | null }>}
+ */
+export async function focusAntigravityWindow() {
+  const platform = process.platform;
+
+  if (platform === 'win32') {
+    const psScript = [
+      'Add-Type -TypeDefinition @"',
+      'using System;',
+      'using System.Runtime.InteropServices;',
+      'public static class AgyWinFocus {',
+      '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
+      '  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);',
+      '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
+      '}',
+      '"@',
+      '$proc = Get-Process -Name "Antigravity" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1',
+      'if (-not $proc) { exit 2 }',
+      '$h = $proc.MainWindowHandle',
+      'if ([AgyWinFocus]::IsIconic($h)) { [void][AgyWinFocus]::ShowWindow($h, 9) } else { [void][AgyWinFocus]::ShowWindow($h, 5) }',
+      '[void][AgyWinFocus]::SetForegroundWindow($h)',
+      'exit 0',
+    ].join('\n');
+
+    const res = await runProcess('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-WindowStyle',
+      'Hidden',
+      '-Command',
+      psScript,
+    ]);
+    return { ...res, platform };
+  }
+
+  if (platform === 'darwin') {
+    const res = await runProcess('osascript', ['-e', 'tell application "Antigravity" to activate']);
+    return { ...res, platform };
+  }
+
+  // Linux fallback chain
+  const wmctrl = await runProcess('wmctrl', ['-xa', 'Antigravity']);
+  if (wmctrl.ok) return { ...wmctrl, platform };
+  const xdotool = await runProcess('xdotool', ['search', '--name', 'Antigravity', 'windowactivate']);
+  return { ...xdotool, platform };
+}
