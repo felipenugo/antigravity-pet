@@ -1,0 +1,24 @@
+{
+  "name": "antigravity-pet",
+  "displayName": "Antigravity Pet",
+  "version": "1.0.0",
+  "description": "Floating desktop mascot companion with live status, inline tool approvals, response previews, and follow-up queueing.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "felipenugo",
+    "url": "https://github.com/felipenugo/antigravity-pet"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/felipenugo/antigravity-pet"
+  },
+  "license": "MIT",
+  "keywords": [
+    "pet",
+    "companion",
+    "overlay",
+    "approvals",
+    "desktop",
+    "mascot"
+  ]
+}
