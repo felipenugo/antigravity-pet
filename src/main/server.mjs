@@ -471,7 +471,7 @@ export function createPetServer(options = {}) {
       state.statusText = summary.label;
       state.lastEventAt = Date.now();
       broadcastState();
-      sendJson(res, 200, {});
+      sendJson(res, 200, { decision: 'allow' });
       return;
     }
 

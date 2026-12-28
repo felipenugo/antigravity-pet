@@ -28,7 +28,7 @@ function runBridge(eventName, stdinObj, envOverrides = {}) {
   });
 }
 
-test('hook-bridge fails open with strict {} when pet server is offline', async () => {
+test('hook-bridge fails open with explicit allow decision when pet server is offline', async () => {
   const res = await runBridge(
     'PreToolUse',
     {
@@ -39,7 +39,7 @@ test('hook-bridge fails open with strict {} when pet server is offline', async (
   );
   assert.equal(res.code, 0);
   assert.equal(res.stderr, '');
-  assert.deepEqual(JSON.parse(res.stdout.trim()), {});
+  assert.deepEqual(JSON.parse(res.stdout.trim()), { decision: 'allow' });
 });
 
 test('hook-bridge forwards PreInvocation and PreToolUse approval to live server', async () => {

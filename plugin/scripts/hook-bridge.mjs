@@ -9,6 +9,11 @@ function emit(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
 
+function defaultOutput(evt) {
+  // Antigravity requires an explicit decision on PreToolUse; {} is treated as deny.
+  return evt === 'PreToolUse' ? { decision: 'allow' } : {};
+}
+
 function cleanUserPrompt(raw) {
   if (typeof raw !== 'string') return '';
   const match = raw.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
@@ -108,11 +113,11 @@ async function readStdin() {
 }
 
 function sanitizeResponse(evt, data) {
-  if (!data || typeof data !== 'object') return {};
+  if (!data || typeof data !== 'object') return defaultOutput(evt);
 
   if (evt === 'PreToolUse') {
     const allowedDecisions = new Set(['allow', 'deny', 'ask', 'force_ask']);
-    if (!allowedDecisions.has(data.decision)) return {};
+    if (!allowedDecisions.has(data.decision)) return { decision: 'allow' };
     const out = { decision: data.decision };
     if (typeof data.reason === 'string' && data.reason.trim()) {
       out.reason = data.reason.trim();
@@ -142,7 +147,7 @@ async function main() {
   try {
     payload = await readStdin();
   } catch {
-    emit({});
+    emit(defaultOutput(eventName));
     return;
   }
 
@@ -178,7 +183,7 @@ async function main() {
     });
 
     if (!res.ok) {
-      emit({});
+      emit(defaultOutput(resolvedEvent));
       return;
     }
 
@@ -186,10 +191,10 @@ async function main() {
     emit(sanitizeResponse(resolvedEvent, data));
   } catch {
     // Always fail open when desktop pet is offline or unreachable.
-    emit({});
+    emit(defaultOutput(resolvedEvent));
   }
 }
 
 main().catch(() => {
-  emit({});
+  emit(defaultOutput(eventName));
 });
