@@ -179,7 +179,7 @@ async function cmdSetup(extraArgs = []) {
 
   if (!getElectronExecutable(appRoot)) {
     console.log('Installing dependencies…');
-    if (!runSync('npm', ['install', '--omit=dev'], appRoot, process.platform === 'win32')) {
+    if (!runSync('npm', ['install', '--omit=dev', '--no-fund', '--no-audit'], appRoot, process.platform === 'win32')) {
       console.error('npm install failed.');
       process.exit(1);
     }

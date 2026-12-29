@@ -3,6 +3,15 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.8.1] - 2026-12-29
+
+### Fixed
+
+- **Zero npm vulnerabilities & cleaner install:** upgraded `electron` from `35.7.5` to `45.8.2` (removes 59 transitive deps, eliminates `boolean@3.2.0` deprecation and both high-severity CVEs in `electron`/`extract-zip` → `found 0 vulnerabilities`).
+- Added explicit `"files"` allowlist in `package.json` (removes `npm warn gitignore-fallback No .npmignore file found`).
+- Passed `--no-fund --no-audit` during `npx` setup in `bin/cli.mjs`.
+- Verified cleanly with Google's official `agy plugin validate --strict .` (`agy 1.6.5` — `✔ Validation passed`).
+
 ## [2.8.0] - 2026-12-29
 
 ### Added
