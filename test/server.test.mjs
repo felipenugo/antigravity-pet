@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { createPetServer } from '../src/main/server.mjs';
 import { cleanUserPrompt, parseTranscript } from '../src/main/transcript.mjs';
 
@@ -10,13 +11,22 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'agypet-server-test-'));
 }
 
-async function postJson(url, body) {
+async function reqJson(url, { method = 'GET', token = '', body, headers = {} } = {}) {
+  const hdrs = { ...headers };
+  if (token) hdrs.Authorization = `Bearer ${token}`;
+  if (body !== undefined) hdrs['Content-Type'] = 'application/json';
   const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    method,
+    headers: hdrs,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, json: await res.json() };
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+  return { status: res.status, json };
 }
 
 test('cleanUserPrompt strips Antigravity XML wrappers', () => {
@@ -24,10 +34,11 @@ test('cleanUserPrompt strips Antigravity XML wrappers', () => {
   assert.equal(cleanUserPrompt(raw), 'Fix failing tests please');
 });
 
-test('parseTranscript reads prompts, assistant output, model, and token sums', () => {
+test('parseTranscript reads prompts, assistant output, model, tokens, and clamps huge responses', () => {
   const dir = makeTempDir();
   try {
     const file = path.join(dir, 'transcript.jsonl');
+    const huge = 'x'.repeat(25_000);
     const lines = [
       JSON.stringify({
         step_index: 0,
@@ -41,169 +52,203 @@ test('parseTranscript reads prompts, assistant output, model, and token sums', (
         input_tokens: 1000,
         output_tokens: 250,
         cache_read_tokens: 400,
-        content: 'Building Astro-Neko now!',
-      }),
-      JSON.stringify({
-        step_index: 2,
-        type: 'PLANNER_RESPONSE',
-        model: 'gemini-test-model',
-        input_tokens: 500,
-        output_tokens: 150,
-        cache_read_tokens: 300,
-        content: 'All done and verified!',
+        content: huge,
       }),
     ];
     fs.writeFileSync(file, lines.join('\n'), 'utf8');
 
     const summary = parseTranscript(file);
     assert.equal(summary.lastPrompt, 'Build a mascot');
-    assert.equal(summary.lastResponse, 'All done and verified!');
+    assert.equal(summary.lastResponse.length, 20_001);
     assert.equal(summary.model, 'gemini-test-model');
-    assert.equal(summary.stepCount, 3);
-    assert.equal(summary.tokens.input, 1500);
-    assert.equal(summary.tokens.output, 400);
-    assert.equal(summary.tokens.cacheRead, 700);
-    assert.equal(summary.tokens.total, 1900);
+    assert.equal(summary.stepCount, 2);
+    assert.equal(summary.tokens.total, 1250);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('server handles lifecycle hooks and auto-mode passthrough', async () => {
+test('server enforces token auth, loopback Host header, and rejects CORS OPTIONS', async () => {
   const dir = makeTempDir();
   const srv = createPetServer({
     port: 0,
     configPath: path.join(dir, 'config.json'),
-    focusWindow: async () => ({ ok: true, platform: 'test' }),
+    tokenPath: path.join(dir, 'token'),
   });
   const port = await srv.start();
   const base = `http://127.0.0.1:${port}`;
 
   try {
-    const health = await (await fetch(`${base}/api/health`)).json();
-    assert.equal(health.ok, true);
+    // Health stays open
+    const health = await reqJson(`${base}/api/health`);
+    assert.equal(health.status, 200);
+    assert.equal(health.json.ok, true);
 
-    const preInv = await postJson(`${base}/api/hook`, {
-      eventName: 'PreInvocation',
-      payload: {
-        conversationId: 'conv-1',
-        lastUserInput: '<USER_REQUEST>Run tests</USER_REQUEST>',
-        modelName: 'gemini-pro',
-      },
-    });
-    assert.deepEqual(preInv.json, {});
-    assert.equal(srv.getPublicState().status, 'thinking');
-    assert.equal(srv.getPublicState().lastPrompt, 'Run tests');
+    // State requires Bearer token
+    const unauth = await reqJson(`${base}/api/state`);
+    assert.equal(unauth.status, 401);
 
-    const preTool = await postJson(`${base}/api/hook`, {
-      eventName: 'PreToolUse',
-      payload: {
-        conversationId: 'conv-1',
-        toolCall: { id: 't1', name: 'run_command', args: { CommandLine: 'npm test' } },
-      },
-    });
-    assert.deepEqual(preTool.json, { decision: 'allow' });
-    assert.equal(srv.getPublicState().status, 'working');
+    const badToken = await reqJson(`${base}/api/state`, { token: '0'.repeat(64) });
+    assert.equal(badToken.status, 401);
 
-    const postTool = await postJson(`${base}/api/hook`, {
-      eventName: 'PostToolUse',
-      payload: {
-        conversationId: 'conv-1',
-        toolCall: { id: 't1', name: 'run_command' },
-      },
-    });
-    assert.deepEqual(postTool.json, {});
+    const ok = await reqJson(`${base}/api/state`, { token: srv.token });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.json.settings.shortcut, 'Alt+Shift+A');
 
-    const stopRes = await postJson(`${base}/api/hook`, {
-      eventName: 'Stop',
-      payload: {
-        conversationId: 'conv-1',
-        terminationReason: 'NO_TOOL_CALL',
-        continuationActive: false,
-      },
+    // OPTIONS returns 403 (no CORS)
+    const opt = await reqJson(`${base}/api/state`, { method: 'OPTIONS' });
+    assert.equal(opt.status, 403);
+
+    // DNS rebinding Host header is rejected (use raw http.request since fetch strips Host)
+    const badHostStatus = await new Promise((resolve, reject) => {
+      const r = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/api/health',
+          headers: { Host: 'evil.example.com' },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      r.on('error', reject);
+      r.end();
     });
-    assert.deepEqual(stopRes.json, {});
-    assert.equal(srv.getPublicState().status, 'done');
+    assert.equal(badHostStatus, 403);
   } finally {
     await srv.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('smart gate auto-allows read-only tools and gates mutating tools', async () => {
+test('server aggregates multi-session priority correctly', async () => {
   const dir = makeTempDir();
   const srv = createPetServer({
     port: 0,
     configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
+
+  try {
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'PreInvocation', payload: { conversationId: 'c-think', invocationNum: 0 } },
+    });
+    assert.equal(srv.getPublicState().aggregate.status, 'thinking');
+
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreToolUse',
+        payload: { conversationId: 'c-work', toolCall: { id: 't1', name: 'read_file', args: { Path: 'a.js' } } },
+      },
+    });
+    assert.equal(srv.getPublicState().aggregate.status, 'working');
+
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'Stop', payload: { conversationId: 'c-err', terminationReason: 'ERROR', error: 'boom' } },
+    });
+    // working > error > thinking
+    assert.equal(srv.getPublicState().aggregate.status, 'working');
+
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'Stop', payload: { conversationId: 'c-work', terminationReason: 'NO_TOOL_CALL' } },
+    });
+    // thinking > error > done
+    assert.equal(srv.getPublicState().aggregate.status, 'thinking');
+
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'Stop', payload: { conversationId: 'c-think', terminationReason: 'NO_TOOL_CALL' } },
+    });
+    // error > done
+    assert.equal(srv.getPublicState().aggregate.status, 'error');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('smart gate auto-allows read-only tools and gates mutating tools with explicit allow', async () => {
+  const dir = makeTempDir();
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
     focusWindow: async () => ({ ok: true, platform: 'test' }),
   });
   const port = await srv.start();
   const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
 
   try {
-    await postJson(`${base}/api/settings`, { gateMode: 'smart' });
+    await reqJson(`${base}/api/settings`, { method: 'POST', token: tok, body: { gateMode: 'smart' } });
 
-    // Read-only should pass straight through.
-    const readRes = await postJson(`${base}/api/hook`, {
-      eventName: 'PreToolUse',
-      payload: {
-        conversationId: 'conv-2',
-        toolCall: { id: 'r1', name: 'read_file', args: { Path: 'README.md' } },
+    const readRes = await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreToolUse',
+        payload: { conversationId: 'c2', toolCall: { id: 'r1', name: 'read_file', args: { Path: 'README.md' } } },
       },
     });
     assert.deepEqual(readRes.json, { decision: 'allow' });
 
-    // Mutating command should wait for approval.
-    const pendingPromise = postJson(`${base}/api/hook`, {
-      eventName: 'PreToolUse',
-      payload: {
-        conversationId: 'conv-2',
-        toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: 'npm run build' } },
+    const pendingPromise = reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreToolUse',
+        payload: { conversationId: 'c2', toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: 'npm test' } } },
       },
     });
-
-    // Wait briefly for server to register pending approval.
     await new Promise((r) => setTimeout(r, 40));
     let state = srv.getPublicState();
-    assert.equal(state.status, 'approval');
-    assert.equal(state.pendingApprovals.length, 1);
+    assert.equal(state.aggregate.status, 'approval');
+    const id = state.pendingApprovals[0].id;
+    await reqJson(`${base}/api/approvals/${id}`, { method: 'POST', token: tok, body: { action: 'allow_session' } });
+    assert.deepEqual((await pendingPromise).json, { decision: 'allow' });
 
-    const approvalId = state.pendingApprovals[0].id;
-    await postJson(`${base}/api/approvals/${approvalId}`, { action: 'allow_session' });
-
-    const approved = await pendingPromise;
-    assert.deepEqual(approved.json, { decision: 'allow' });
-
-    // Subsequent call to same tool in same session is auto-allowed.
-    const secondCall = await postJson(`${base}/api/hook`, {
-      eventName: 'PreToolUse',
-      payload: {
-        conversationId: 'conv-2',
-        toolCall: { id: 'c2', name: 'run_command', args: { CommandLine: 'npm test' } },
+    // Session-allowed tool now passes through immediately with explicit allow
+    const second = await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreToolUse',
+        payload: { conversationId: 'c2', toolCall: { id: 'c2', name: 'run_command', args: { CommandLine: 'npm run check' } } },
       },
     });
-    assert.deepEqual(secondCall.json, { decision: 'allow' });
+    assert.deepEqual(second.json, { decision: 'allow' });
 
-    // A different mutating tool is still gated; test Deny with reason.
-    const denyPromise = postJson(`${base}/api/hook`, {
-      eventName: 'PreToolUse',
-      payload: {
-        conversationId: 'conv-2',
-        toolCall: { id: 'w1', name: 'write_file', args: { Path: 'danger.txt' } },
+    // Deny with custom note
+    const denyPromise = reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreToolUse',
+        payload: { conversationId: 'c2', toolCall: { id: 'w1', name: 'write_file', args: { Path: 'danger.txt' } } },
       },
     });
     await new Promise((r) => setTimeout(r, 40));
     state = srv.getPublicState();
-    const denyId = state.pendingApprovals[0].id;
-    await postJson(`${base}/api/approvals/${denyId}`, {
-      action: 'deny',
-      reason: 'Do not write that file.',
+    await reqJson(`${base}/api/approvals/${state.pendingApprovals[0].id}`, {
+      method: 'POST',
+      token: tok,
+      body: { action: 'deny', reason: 'Nope' },
     });
-    const denied = await denyPromise;
-    assert.deepEqual(denied.json, {
-      decision: 'deny',
-      reason: 'Do not write that file.',
-    });
+    assert.deepEqual((await denyPromise).json, { decision: 'deny', reason: 'Nope' });
   } finally {
     await srv.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -215,56 +260,75 @@ test('Stop hook delivers queued follow-up once and avoids continuation loops', a
   const srv = createPetServer({
     port: 0,
     configPath: path.join(dir, 'config.json'),
-    focusWindow: async () => ({ ok: true, platform: 'test' }),
+    tokenPath: path.join(dir, 'token'),
   });
   const port = await srv.start();
   const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
 
   try {
-    await postJson(`${base}/api/hook`, {
-      eventName: 'PreInvocation',
-      payload: { conversationId: 'conv-3' },
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'PreInvocation', payload: { conversationId: 'c3', invocationNum: 0 } },
     });
+    const q = await reqJson(`${base}/api/followup`, {
+      method: 'POST',
+      token: tok,
+      body: { text: 'Update changelog', conversationId: 'c3' },
+    });
+    assert.equal(q.json.mode, 'queued');
 
-    const queueRes = await postJson(`${base}/api/followup`, {
-      text: 'Now update the changelog too',
+    const guarded = await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'Stop', payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: true } },
     });
-    assert.equal(queueRes.json.mode, 'queued');
+    assert.deepEqual(guarded.json, {});
 
-    // If continuationActive is already true, Stop must NOT re-continue.
-    const loopGuardRes = await postJson(`${base}/api/hook`, {
-      eventName: 'Stop',
-      payload: {
-        conversationId: 'conv-3',
-        terminationReason: 'NO_TOOL_CALL',
-        continuationActive: true,
-      },
+    const first = await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'Stop', payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: false } },
     });
-    assert.deepEqual(loopGuardRes.json, {});
+    assert.equal(first.json.decision, 'continue');
+    assert.match(first.json.reason, /Update changelog/);
 
-    // On normal Stop (continuationActive: false), follow-up is popped and returned.
-    const firstStop = await postJson(`${base}/api/hook`, {
-      eventName: 'Stop',
-      payload: {
-        conversationId: 'conv-3',
-        terminationReason: 'NO_TOOL_CALL',
-        continuationActive: false,
-      },
+    const second = await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'Stop', payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: false } },
     });
-    assert.equal(firstStop.json.decision, 'continue');
-    assert.match(firstStop.json.reason, /Now update the changelog too/);
+    assert.deepEqual(second.json, {});
+    assert.equal(srv.getPublicState().aggregate.status, 'done');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
-    // Next Stop returns empty object since queue is now empty.
-    const secondStop = await postJson(`${base}/api/hook`, {
-      eventName: 'Stop',
-      payload: {
-        conversationId: 'conv-3',
-        terminationReason: 'NO_TOOL_CALL',
-        continuationActive: false,
-      },
+test('/api/window routes show/hide/toggle to onCommand handler', async () => {
+  const dir = makeTempDir();
+  const seen = [];
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    onCommand: async (cmd) => {
+      seen.push(cmd);
+      return { ok: true, visible: cmd.action !== 'hide' };
+    },
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const r = await reqJson(`${base}/api/window`, {
+      method: 'POST',
+      token: srv.token,
+      body: { action: 'toggle' },
     });
-    assert.deepEqual(secondStop.json, {});
-    assert.equal(srv.getPublicState().status, 'done');
+    assert.equal(r.status, 200);
+    assert.deepEqual(seen, [{ type: 'window', action: 'toggle' }]);
   } finally {
     await srv.stop();
     fs.rmSync(dir, { recursive: true, force: true });

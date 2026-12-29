@@ -1,17 +1,49 @@
+// Antigravity lifecycle hook → Antigravity Pet bridge.
+//
+// Contract (see Antigravity hooks docs):
+//   * stdin: hook payload JSON; stdout: exactly one protojson object; never log to stdout.
+//   * PreToolUse MUST return an explicit decision — `{}` is treated as a denial.
+//   * Always fail open: if the pet is closed or anything goes wrong, allow and move on fast.
+//
+// Zero dependencies on purpose: this file is copied as-is into ~/.gemini/config/plugins.
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 
 const DEFAULT_PORT = 47821;
 const port = Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
 const endpoint = `http://127.0.0.1:${port}/api/hook`;
-const eventName = process.argv[2] || '';
+const dataDir = process.env.ANTIGRAVITY_PET_HOME || path.join(os.homedir(), '.antigravity-pet');
+const eventArg = process.argv[2] || '';
+
+const MAX_ARG_STRING = 1500;
+const LAUNCH_THROTTLE_MS = 90_000;
+const RESPECT_QUIT_MS = 2 * 60 * 60 * 1000;
 
 function emit(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
 
 function defaultOutput(evt) {
-  // Antigravity requires an explicit decision on PreToolUse; {} is treated as deny.
   return evt === 'PreToolUse' ? { decision: 'allow' } : {};
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function readToken() {
+  try {
+    const t = fs.readFileSync(path.join(dataDir, 'token'), 'utf8').trim();
+    return /^[a-f0-9]{64}$/.test(t) ? t : '';
+  } catch {
+    return '';
+  }
 }
 
 function cleanUserPrompt(raw) {
@@ -25,7 +57,8 @@ function cleanUserPrompt(raw) {
     .trim();
 }
 
-function extractTranscriptSummary(transcriptPath) {
+/** Read only the tail of transcript.jsonl and summarize it (prompt, answer, model, tokens). */
+function summarizeTranscript(transcriptPath) {
   if (!transcriptPath || typeof transcriptPath !== 'string') return null;
   try {
     const stat = fs.statSync(transcriptPath);
@@ -35,11 +68,11 @@ function extractTranscriptSummary(transcriptPath) {
     if (stat.size > maxBytes) {
       const fd = fs.openSync(transcriptPath, 'r');
       try {
-        const buffer = Buffer.alloc(maxBytes);
-        fs.readSync(fd, buffer, 0, maxBytes, stat.size - maxBytes);
-        raw = buffer.toString('utf8');
-        const idx = raw.indexOf('\n');
-        if (idx !== -1) raw = raw.slice(idx + 1);
+        const buf = Buffer.alloc(maxBytes);
+        fs.readSync(fd, buf, 0, maxBytes, stat.size - maxBytes);
+        raw = buf.toString('utf8');
+        const nl = raw.indexOf('\n');
+        if (nl !== -1) raw = raw.slice(nl + 1);
       } finally {
         fs.closeSync(fd);
       }
@@ -47,117 +80,122 @@ function extractTranscriptSummary(transcriptPath) {
       raw = fs.readFileSync(transcriptPath, 'utf8');
     }
 
-    let lastPrompt = '';
-    let lastResponse = '';
-    let model = '';
-    let stepCount = 0;
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let cacheReadTokens = 0;
-
+    const out = {
+      lastPrompt: '',
+      lastResponse: '',
+      model: '',
+      stepCount: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, total: 0 },
+    };
     for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let entry;
+      if (!line.trim()) continue;
+      let e;
       try {
-        entry = JSON.parse(trimmed);
+        e = JSON.parse(line);
       } catch {
         continue;
       }
-      if (typeof entry.step_index === 'number') {
-        stepCount = Math.max(stepCount, entry.step_index + 1);
-      } else {
-        stepCount += 1;
-      }
-      if (entry.type === 'USER_INPUT' && typeof entry.content === 'string') {
-        const cleaned = cleanUserPrompt(entry.content);
-        if (cleaned) lastPrompt = cleaned;
-      } else if (entry.type === 'PLANNER_RESPONSE') {
-        if (typeof entry.content === 'string' && entry.content.trim()) {
-          lastResponse = entry.content.trim();
-        }
-        if (typeof entry.model === 'string' && entry.model.trim()) {
-          model = entry.model.trim();
-        }
-        if (typeof entry.input_tokens === 'number') inputTokens += entry.input_tokens;
-        if (typeof entry.output_tokens === 'number') outputTokens += entry.output_tokens;
-        if (typeof entry.cache_read_tokens === 'number') cacheReadTokens += entry.cache_read_tokens;
+      if (typeof e.step_index === 'number') out.stepCount = Math.max(out.stepCount, e.step_index + 1);
+      if (e.type === 'USER_INPUT' && typeof e.content === 'string') {
+        const p = cleanUserPrompt(e.content);
+        if (p) out.lastPrompt = p;
+      } else if (e.type === 'PLANNER_RESPONSE') {
+        if (typeof e.content === 'string' && e.content.trim()) out.lastResponse = e.content.trim();
+        if (typeof e.model === 'string' && e.model) out.model = e.model;
+        if (Number.isFinite(e.input_tokens)) out.tokens.input += e.input_tokens;
+        if (Number.isFinite(e.output_tokens)) out.tokens.output += e.output_tokens;
+        if (Number.isFinite(e.cache_read_tokens)) out.tokens.cacheRead += e.cache_read_tokens;
       }
     }
-
-    return {
-      lastPrompt,
-      lastResponse,
-      model,
-      stepCount,
-      tokens: {
-        input: inputTokens,
-        output: outputTokens,
-        cacheRead: cacheReadTokens,
-        total: inputTokens + outputTokens,
-      },
-    };
+    out.tokens.total = out.tokens.input + out.tokens.output;
+    if (out.lastResponse.length > 20_000) out.lastResponse = `${out.lastResponse.slice(0, 20_000)}…`;
+    return out;
   } catch {
     return null;
   }
 }
 
-async function readStdin() {
-  const chunks = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(chunk);
+/** Keep hook payloads small: write_file content can be megabytes. */
+function shrink(value, depth = 0) {
+  if (typeof value === 'string') {
+    return value.length > MAX_ARG_STRING ? `${value.slice(0, MAX_ARG_STRING)}… (+${value.length - MAX_ARG_STRING} chars)` : value;
   }
-  const text = Buffer.concat(chunks).toString('utf8').trim();
-  if (!text) return {};
-  return JSON.parse(text);
+  if (!value || typeof value !== 'object') return value;
+  if (depth >= 3) return Array.isArray(value) ? `[${value.length} items]` : '{…}';
+  if (Array.isArray(value)) return value.slice(0, 20).map((v) => shrink(v, depth + 1));
+  const out = {};
+  for (const [k, v] of Object.entries(value).slice(0, 30)) out[k] = shrink(v, depth + 1);
+  return out;
 }
 
 function sanitizeResponse(evt, data) {
   if (!data || typeof data !== 'object') return defaultOutput(evt);
-
   if (evt === 'PreToolUse') {
-    const allowedDecisions = new Set(['allow', 'deny', 'ask', 'force_ask']);
-    if (!allowedDecisions.has(data.decision)) return { decision: 'allow' };
+    if (!['allow', 'deny', 'ask', 'force_ask'].includes(data.decision)) return { decision: 'allow' };
     const out = { decision: data.decision };
-    if (typeof data.reason === 'string' && data.reason.trim()) {
-      out.reason = data.reason.trim();
-    }
-    if (Array.isArray(data.permissionOverrides)) {
-      out.permissionOverrides = data.permissionOverrides.filter((v) => typeof v === 'string');
-    }
+    if (typeof data.reason === 'string' && data.reason.trim()) out.reason = data.reason.trim();
     return out;
   }
-
-  if (evt === 'Stop') {
-    if (data.decision === 'continue') {
-      const out = { decision: 'continue' };
-      if (typeof data.reason === 'string' && data.reason.trim()) {
-        out.reason = data.reason.trim();
-      }
-      return out;
-    }
-    return {};
+  if (evt === 'Stop' && data.decision === 'continue') {
+    const out = { decision: 'continue' };
+    if (typeof data.reason === 'string' && data.reason.trim()) out.reason = data.reason.trim();
+    return out;
   }
-
   return {};
 }
 
+/**
+ * Optionally open the pet when Antigravity starts working and it is not running yet.
+ * Throttled, respects "Open with Antigravity" and a recent explicit Quit.
+ */
+function maybeAutoLaunch() {
+  try {
+    const config = readJson(path.join(dataDir, 'config.json')) || {};
+    if (config.autoLaunch === false) return;
+    if (Number.isFinite(config.lastQuitAt) && Date.now() - config.lastQuitAt < RESPECT_QUIT_MS) return;
+    const info = readJson(path.join(dataDir, 'install.json'));
+    if (!info?.electronPath || !info?.appPath || !fs.existsSync(info.electronPath)) return;
+
+    const stamp = path.join(dataDir, 'last-launch');
+    try {
+      const last = Number(fs.readFileSync(stamp, 'utf8'));
+      if (Number.isFinite(last) && Date.now() - last < LAUNCH_THROTTLE_MS) return;
+    } catch {
+      // first launch
+    }
+    fs.writeFileSync(stamp, String(Date.now()));
+    const child = spawn(info.electronPath, [info.appPath], { detached: true, stdio: 'ignore', windowsHide: false });
+    child.on('error', () => {});
+    child.unref();
+  } catch {
+    // never let auto-launch break a hook
+  }
+}
+
+async function readStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  return text ? JSON.parse(text) : {};
+}
+
 async function main() {
-  let payload = {};
+  let payload;
   try {
     payload = await readStdin();
   } catch {
-    emit(defaultOutput(eventName));
+    emit(defaultOutput(eventArg));
     return;
   }
 
-  const resolvedEvent = eventName || String(payload?.hookEventName || '');
-  const transcript =
-    resolvedEvent === 'Stop' || resolvedEvent === 'PreInvocation' || resolvedEvent === 'SessionStart'
-      ? extractTranscriptSummary(payload?.transcriptPath)
-      : null;
+  const evt = eventArg || String(payload?.hookEventName || '');
+  const firstInvocation = evt === 'PreInvocation' && Number(payload?.invocationNum) === 0;
+  const wantsTranscript = evt === 'Stop' || evt === 'SessionStart' || firstInvocation;
 
-  // Passed strictly in memory to the localhost pet daemon; never written to disk by the server.
+  if (evt === 'PreToolUse' && payload?.toolCall?.args) {
+    payload = { ...payload, toolCall: { ...payload.toolCall, args: shrink(payload.toolCall.args) } };
+  }
+
   const lsEnv =
     process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN
       ? {
@@ -167,34 +205,26 @@ async function main() {
         }
       : null;
 
-  const timeoutMs = resolvedEvent === 'PreToolUse' ? 290_000 : 2500;
-
+  const token = readToken();
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
-        eventName: resolvedEvent,
+        eventName: evt,
         payload,
-        transcript,
+        transcript: wantsTranscript ? summarizeTranscript(payload?.transcriptPath) : null,
         lsEnv,
       }),
-      signal: AbortSignal.timeout(timeoutMs),
+      // PreToolUse may wait for the user to click Allow/Deny on the pet (hook timeout is 300s).
+      signal: AbortSignal.timeout(evt === 'PreToolUse' ? 290_000 : 2500),
     });
-
-    if (!res.ok) {
-      emit(defaultOutput(resolvedEvent));
-      return;
-    }
-
-    const data = await res.json();
-    emit(sanitizeResponse(resolvedEvent, data));
-  } catch {
-    // Always fail open when desktop pet is offline or unreachable.
-    emit(defaultOutput(resolvedEvent));
+    emit(res.ok ? sanitizeResponse(evt, await res.json()) : defaultOutput(evt));
+  } catch (err) {
+    emit(defaultOutput(evt));
+    const offline = err?.cause?.code === 'ECONNREFUSED' || err?.code === 'ECONNREFUSED';
+    if (offline && (evt === 'SessionStart' || firstInvocation)) maybeAutoLaunch();
   }
 }
 
-main().catch(() => {
-  emit(defaultOutput(eventName));
-});
+main().catch(() => emit(defaultOutput(eventArg)));

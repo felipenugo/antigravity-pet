@@ -21,48 +21,54 @@ function runBridge(eventName, stdinObj, envOverrides = {}) {
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));
     child.on('error', reject);
-    child.on('close', (code) => {
-      resolve({ code, stdout, stderr });
-    });
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
     child.stdin.end(JSON.stringify(stdinObj));
   });
 }
 
 test('hook-bridge fails open with explicit allow decision when pet server is offline', async () => {
-  const res = await runBridge(
-    'PreToolUse',
-    {
-      conversationId: 'offline-conv',
-      toolCall: { id: 't1', name: 'run_command', args: { CommandLine: 'echo hi' } },
-    },
-    { ANTIGRAVITY_PET_PORT: '47999' },
-  );
-  assert.equal(res.code, 0);
-  assert.equal(res.stderr, '');
-  assert.deepEqual(JSON.parse(res.stdout.trim()), { decision: 'allow' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agypet-bridge-off-'));
+  try {
+    const res = await runBridge(
+      'PreToolUse',
+      {
+        conversationId: 'offline-conv',
+        toolCall: { id: 't1', name: 'run_command', args: { CommandLine: 'echo hi' } },
+      },
+      { ANTIGRAVITY_PET_PORT: '47999', ANTIGRAVITY_PET_HOME: dir },
+    );
+    assert.equal(res.code, 0);
+    assert.equal(res.stderr, '');
+    assert.deepEqual(JSON.parse(res.stdout.trim()), { decision: 'allow' });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
-test('hook-bridge forwards PreInvocation and PreToolUse approval to live server', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agypet-bridge-test-'));
+test('hook-bridge authenticates via token, shrinks large args, and handles approval', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agypet-bridge-live-'));
   const srv = createPetServer({
     port: 0,
     configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
     focusWindow: async () => ({ ok: true, platform: 'test' }),
   });
   const port = await srv.start();
+  const env = { ANTIGRAVITY_PET_PORT: String(port), ANTIGRAVITY_PET_HOME: dir };
 
   try {
     const preInv = await runBridge(
       'PreInvocation',
       {
         conversationId: 'live-conv',
-        lastUserInput: '<USER_REQUEST>Check bridge</USER_REQUEST>',
+        invocationNum: 0,
+        lastUserInput: '<USER_REQUEST>Check bridge v2</USER_REQUEST>',
       },
-      { ANTIGRAVITY_PET_PORT: String(port) },
+      env,
     );
     assert.equal(preInv.code, 0);
     assert.deepEqual(JSON.parse(preInv.stdout.trim()), {});
-    assert.equal(srv.getPublicState().lastPrompt, 'Check bridge');
+    assert.equal(srv.getPublicState().sessions[0].lastPrompt, 'Check bridge v2');
 
     srv.updateSettings({ gateMode: 'all' });
 
@@ -70,14 +76,19 @@ test('hook-bridge forwards PreInvocation and PreToolUse approval to live server'
       'PreToolUse',
       {
         conversationId: 'live-conv',
-        toolCall: { id: 'bt1', name: 'edit_file', args: { Path: 'app.js' } },
+        toolCall: {
+          id: 'bt1',
+          name: 'write_file',
+          args: { Path: 'big.txt', Content: 'A'.repeat(25_000) },
+        },
       },
-      { ANTIGRAVITY_PET_PORT: String(port) },
+      env,
     );
 
     await new Promise((r) => setTimeout(r, 120));
     const state = srv.getPublicState();
     assert.equal(state.pendingApprovals.length, 1);
+    assert.ok(state.pendingApprovals[0].args.Content.length < 2000, 'large Content arg should be shrunk');
     srv.resolveApproval(state.pendingApprovals[0].id, 'allow');
 
     const preToolRes = await preToolPromise;

@@ -109,6 +109,11 @@ export function parseTranscript(transcriptPath, maxBytes = 1024 * 1024) {
     }
   }
 
+  const MAX_RESPONSE_CHARS = 20_000;
+  if (lastResponse.length > MAX_RESPONSE_CHARS) {
+    lastResponse = `${lastResponse.slice(0, MAX_RESPONSE_CHARS)}…`;
+  }
+
   return {
     lastPrompt,
     lastResponse,
