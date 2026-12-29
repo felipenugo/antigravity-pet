@@ -1,0 +1,10 @@
+# Normalize line endings so Windows/macOS/Linux contributors produce identical diffs.
+* text=auto eol=lf
+
+*.png binary
+*.webp binary
+*.ico binary
+
+# PowerShell 5.1 reads scripts as ANSI unless they have a BOM; keep CRLF for safety.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
