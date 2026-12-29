@@ -617,3 +617,74 @@ test('POST /api/ls-env enforces loopback and /api/new-chat strips outside-of-pro
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('idle existing session never silently spawns a new chat; /api/conversations & /api/sessions/select work', async () => {
+  const dir = makeTempDir();
+  let createCalls = 0;
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    fetch: async (url) => {
+      if (url.endsWith('/CreateConversation')) {
+        createCalls += 1;
+        return { ok: true, json: async () => ({ conversation: { id: 'should-not-happen' } }) };
+      }
+      if (url.endsWith('/ListConversations')) {
+        return {
+          ok: true,
+          json: async () => ({
+            conversations: [
+              { id: 'c-list-1', annotations: { title: 'OFF TOPIC' }, state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-29T12:00:00Z' } },
+              { id: 'c-list-2', state: { summary: 'Refactor auth', runState: 'RUN_STATE_RUNNING' } },
+            ],
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
+
+  try {
+    await reqJson(`${base}/api/ls-env`, {
+      method: 'POST',
+      token: tok,
+      body: { address: 'localhost:63888', csrfToken: 'tok-123' },
+    });
+
+    // List conversations
+    const listed = await reqJson(`${base}/api/conversations`, { token: tok });
+    assert.equal(listed.status, 200);
+    assert.equal(listed.json.available, true);
+    assert.equal(listed.json.conversations.length, 2);
+    assert.equal(listed.json.conversations[0].title, 'OFF TOPIC');
+    assert.equal(listed.json.conversations[1].title, 'Refactor auth');
+
+    // Select an existing idle conversation
+    const sel = await reqJson(`${base}/api/sessions/select`, {
+      method: 'POST',
+      token: tok,
+      body: { id: 'c-list-1', title: 'OFF TOPIC', runState: 'RUN_STATE_IDLE' },
+    });
+    assert.equal(sel.status, 200);
+    assert.equal(sel.json.session.id, 'c-list-1');
+    assert.equal(sel.json.session.title, 'OFF TOPIC');
+
+    // Posting /api/followup targeting an idle existing session must return open_in_app (no CreateConversation)
+    const fu = await reqJson(`${base}/api/followup`, {
+      method: 'POST',
+      token: tok,
+      body: { text: 'Reply inside OFF TOPIC', conversationId: 'c-list-1' },
+    });
+    assert.equal(fu.status, 200);
+    assert.equal(fu.json.mode, 'open_in_app');
+    assert.equal(fu.json.conversationId, 'c-list-1');
+    assert.equal(createCalls, 0);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

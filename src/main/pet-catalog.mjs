@@ -103,12 +103,14 @@ export function listPets(dirs = {}) {
  */
 export function resolvePetSprite(petId, dirs = {}) {
   if (typeof petId !== 'string') return null;
-  const customDir = dirs.customDir ?? getCustomPetsDir();
-  const codexDir = dirs.codexDir ?? getCodexPetsDir();
-  const all = [
-    ...scanSpritesheetDir(customDir, 'custom'),
-    ...scanSpritesheetDir(codexDir, 'codex'),
-  ];
+  let all = [];
+  if (petId.startsWith('custom:')) {
+    all = scanSpritesheetDir(dirs.customDir ?? getCustomPetsDir(), 'custom');
+  } else if (petId.startsWith('codex:')) {
+    all = scanSpritesheetDir(dirs.codexDir ?? getCodexPetsDir(), 'codex');
+  } else {
+    return null;
+  }
   const found = all.find((p) => p.id === petId);
   if (!found) return null;
   return {

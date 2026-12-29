@@ -43,7 +43,33 @@
 
       <!-- Main View -->
       <div id="view-main" class="view">
-        <div id="session-tabs" class="session-tabs hidden"></div>
+        <div class="session-bar">
+          <div id="session-tabs" class="session-tabs"></div>
+          <div class="session-bar-actions">
+            <button id="btn-bar-new" type="button" class="bar-icon-btn" title="New chat" aria-label="New chat">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M8 3.2v9.6M3.2 8h9.6" />
+              </svg>
+            </button>
+            <button id="btn-bar-browse" type="button" class="bar-icon-btn" title="Browse existing chats" aria-label="Browse existing chats">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 4.5h10M3 8h10M3 11.5h6.5" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="chat-picker" class="chat-picker hidden">
+          <div class="picker-head">
+            <span class="section-label">Conversations</span>
+            <button id="btn-picker-close" type="button" class="clear-btn" title="Close" aria-label="Close">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+              </svg>
+            </button>
+          </div>
+          <div id="picker-list" class="picker-list"></div>
+        </div>
 
         <section id="approval-box" class="approval-box hidden"></section>
 
@@ -148,6 +174,7 @@
       </div>
     </main>
 
+    <script src="./markdown.js"></script>
     <script src="./pixel-art.js"></script>
     <script src="./panel.js"></script>
   </body>

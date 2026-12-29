@@ -3,6 +3,20 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-29
+
+### Added
+- **Comic speech bubble quick chat (`chatWin`):** clicking the hover dock's chat icon opens a compact comic speech bubble right above/below the pet (with a directional tail pointing at it) where you can type directly and read live replies, typing dots, and inline Allow/Deny controls without opening the full panel.
+- **Lively hover animations:** Astro-Neko, Nova Fox, and Byte Owl perk up, wave, bounce briefly, and sparkle when hovered while returning to 0% CPU calm idle immediately on unhover.
+- **Panel session bar (`+` & chat browser):** added `+` New Chat and browse buttons powered by `GET /api/conversations` (`ListConversations`) and `POST /api/sessions/select`.
+
+### Fixed
+- **Idle tab messaging safety:** `POST /api/followup` no longer silently redirects a message for an existing idle conversation (e.g. `OFF TOPIC`) into a brand-new chat; it returns `mode: 'open_in_app'` so the panel clearly copies & opens Antigravity instead.
+- **Cold-open blank panel flash & heartbeat DOM thrashing:** panel now fetches `/api/state` immediately on boot and memoizes tab/response/activity signatures across 25 s SSE heartbeats; `#response-card` now flex-fills available height.
+
+### Changed
+- **Internal architecture & dead-code audit:** extracted `src/main/antigravity-api.mjs` and shared `src/renderer/markdown.js`, unified lazy popup creation in `src/main/main.mjs`, removed unused `readToken` in `src/main/auth.mjs`, avoided scanning unrelated pet directories in `src/main/pet-catalog.mjs`, wired `ackSession` properly, normalized `sound.js` to LF, and cleaned up stale version fallbacks and `EventSource` unload leaks.
+
 ## [2.5.0] - 2026-12-29
 
 ### Fixed

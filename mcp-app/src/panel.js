@@ -1,6 +1,6 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
 
-const app = new App({ name: 'Antigravity Pet', version: '2.0.0' }, {});
+const app = new App({ name: 'Antigravity Pet', version: '2.6.0' }, {});
 const root = document.getElementById('root');
 
 let latest = null;
