@@ -14,6 +14,7 @@ const APP_HTML_PATH = process.env.ANTIGRAVITY_PET_APP_HTML || path.join(__dirnam
 const PORT = Number(process.env.ANTIGRAVITY_PET_PORT || 47821);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const DATA_DIR = process.env.ANTIGRAVITY_PET_HOME || path.join(os.homedir(), '.antigravity-pet');
+const PLUGIN_VERSION = readJson(path.join(__dirname, '..', 'plugin.json'))?.version || '2.0.3';
 
 function readJson(file) {
   try {
@@ -80,6 +81,20 @@ function tryLaunchPet() {
   child.on('error', () => {});
   child.unref();
   return { ok: true, launched: true };
+}
+
+async function waitForPetReady(timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(400) });
+      if (res.ok) return true;
+    } catch {
+      // still starting
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
 }
 
 const TOOLS = [
@@ -178,9 +193,11 @@ async function handleToolCall(name, args = {}) {
           return { content: [{ type: 'text', text: 'Floating pet is already closed.' }], structuredContent: await getSnapshot() };
         }
         const launch = tryLaunchPet();
+        if (launch.ok) await waitForPetReady(3000);
+        const snap = await getSnapshot();
         return {
-          content: [{ type: 'text', text: launch.ok ? 'Launching Antigravity Pet…' : launch.error }],
-          structuredContent: await getSnapshot(),
+          content: [{ type: 'text', text: launch.ok ? (snap.online ? 'Antigravity Pet is now running.' : 'Launching Antigravity Pet…') : launch.error }],
+          structuredContent: snap,
           isError: !launch.ok,
         };
       }
@@ -258,7 +275,7 @@ async function handleMessage(msg) {
         },
         serverInfo: {
           name: 'antigravity-pet',
-          version: '2.0.0',
+          version: PLUGIN_VERSION,
         },
       });
     case 'ping':

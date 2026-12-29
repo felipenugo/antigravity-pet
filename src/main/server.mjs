@@ -1,11 +1,22 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
 import { READ_ONLY_TOOLS, sanitizeArgs, summarizeTool } from './tools.mjs';
 import { extractToken, isAllowedHost, loadOrCreateToken, tokensEqual } from './auth.mjs';
 import { getConfigPath, getTokenPath, readJsonSafe, writeJsonAtomic } from './paths.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.0.3';
+
+const LEGACY_PET_MAP = {
+  astroneko: 'astro',
+  lumi: 'nova',
+  ghosty: 'bit',
+};
 
 export const DEFAULT_PORT = 47821;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 285_000;
@@ -46,7 +57,7 @@ function normalizeSettings(raw = {}) {
   if (VALID_GATE_MODES.has(raw.gateMode)) s.gateMode = raw.gateMode;
   // v1 used `skin`; keep users' choice working.
   const pet = typeof raw.petId === 'string' ? raw.petId : typeof raw.skin === 'string' ? raw.skin : '';
-  if (/^[\w.:-]{1,80}$/.test(pet)) s.petId = pet === 'astroneko' ? 'astro' : pet;
+  if (/^[\w.:-]{1,80}$/.test(pet)) s.petId = LEGACY_PET_MAP[pet] || pet;
   for (const key of ['muted', 'autoLaunch', 'launchAtLogin', 'notifications']) {
     if (typeof raw[key] === 'boolean') s[key] = raw[key];
   }
@@ -136,7 +147,7 @@ function createSession(id) {
 export function createPetServer(options = {}) {
   const port = options.port ?? Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
   const host = '127.0.0.1';
-  const version = options.version || '2.0.0';
+  const version = options.version || PKG_VERSION;
   const configPath = options.configPath || getConfigPath();
   const tokenPath = options.tokenPath || getTokenPath();
   const token = options.token || loadOrCreateToken(tokenPath);
@@ -953,6 +964,27 @@ export function createPetServer(options = {}) {
     await new Promise((resolve) => server.close(() => resolve()));
   }
 
+  function ackAll() {
+    let changed = false;
+    for (const s of sessions.values()) {
+      if (!s.acknowledged) {
+        s.acknowledged = true;
+        changed = true;
+      }
+    }
+    if (changed) broadcast();
+  }
+
+  function ackSession(id) {
+    const s = sessions.get(String(id || ''));
+    if (!s) return false;
+    if (!s.acknowledged) {
+      s.acknowledged = true;
+      broadcast();
+    }
+    return true;
+  }
+
   return {
     server,
     token,
@@ -963,6 +995,8 @@ export function createPetServer(options = {}) {
     updateSettings,
     startDemo,
     resolveApproval,
+    ackAll,
+    ackSession,
     getPort: () => boundPort,
   };
 }

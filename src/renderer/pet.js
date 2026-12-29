@@ -49,13 +49,18 @@ function applyState(state) {
 // Dragging moves the tight 104x104 window directly (supports dragging all the way to y = 0!)
 let dragging = false;
 let moved = false;
+let totalDx = 0;
+let totalDy = 0;
 let lastScreenX = 0;
 let lastScreenY = 0;
+let clickTimer = null;
 
 hit.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   dragging = true;
   moved = false;
+  totalDx = 0;
+  totalDy = 0;
   lastScreenX = e.screenX;
   lastScreenY = e.screenY;
   hit.setPointerCapture(e.pointerId);
@@ -65,27 +70,37 @@ hit.addEventListener('pointermove', (e) => {
   if (!dragging) return;
   const dx = e.screenX - lastScreenX;
   const dy = e.screenY - lastScreenY;
-  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
-  if (dx !== 0 || dy !== 0) {
+  totalDx += dx;
+  totalDy += dy;
+  if (Math.hypot(totalDx, totalDy) > 4) moved = true;
+  if (moved && (dx !== 0 || dy !== 0)) {
     lastScreenX = e.screenX;
     lastScreenY = e.screenY;
     window.petApi?.dragMove(dx, dy);
   }
 });
 
-hit.addEventListener('pointerup', (e) => {
+hit.addEventListener('pointerup', () => {
   if (!dragging) return;
   dragging = false;
   if (moved) {
     window.petApi?.dragEnd();
-  } else {
+    return;
+  }
+  if (clickTimer) clearTimeout(clickTimer);
+  clickTimer = setTimeout(() => {
+    clickTimer = null;
     renderer.pat();
     window.petSound.play('pat');
     window.petApi?.togglePanel();
-  }
+  }, 210);
 });
 
 hit.addEventListener('dblclick', () => {
+  if (clickTimer) {
+    clearTimeout(clickTimer);
+    clickTimer = null;
+  }
   window.petApi?.focusAntigravity();
 });
 
@@ -117,7 +132,10 @@ function connectEvents() {
   };
   es.onerror = () => {
     es.close();
-    setTimeout(connectEvents, 1800);
+    setTimeout(async () => {
+      await refreshPets();
+      connectEvents();
+    }, 1800);
   };
 }
 
