@@ -1,6 +1,6 @@
 {
   "name": "antigravity-pet",
-  "version": "2.6.1",
+  "version": "2.7.0",
   "description": "Open-source floating pixel-art companion & native Antigravity plugin with live status, inline tool approvals, global shortcut, sidebar MCP App, and /pet command.",
   "type": "module",
   "main": "src/main/main.mjs",
@@ -12,7 +12,10 @@
     "studio": "node ./scripts/studio-server.mjs",
     "start": "node ./bin/cli.mjs start",
     "dev": "electron .",
-    "check": "node ./scripts/check.mjs",
+    "check": "node ./scripts/check.mjs && npm run typecheck && npm run lint",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write .",
     "test": "node --test test/*.test.mjs",
     "install-plugin": "node ./bin/cli.mjs install",
     "uninstall-plugin": "node ./bin/cli.mjs uninstall",
@@ -41,8 +44,11 @@
     "electron": "35.7.5"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@modelcontextprotocol/ext-apps": "2.2.0",
-    "esbuild": "0.28.2"
+    "@types/node": "^26.6.12",
+    "esbuild": "0.28.2",
+    "typescript": "^7.1.2"
   },
   "allowScripts": {
     "electron@35.7.5": true,

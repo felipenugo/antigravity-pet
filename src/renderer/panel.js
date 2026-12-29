@@ -4,57 +4,62 @@ const GATE_HINTS = {
   all: 'Every tool asks here until allowed for the session.',
 };
 
+/** @param {string} id @returns {any} */
+const byId = (id) => document.getElementById(id);
+
 const el = {
-  dot: document.getElementById('status-dot'),
-  title: document.getElementById('status-title'),
-  meta: document.getElementById('status-meta'),
-  btnFocus: document.getElementById('btn-focus'),
-  btnSettings: document.getElementById('btn-settings'),
-  btnClose: document.getElementById('btn-close'),
-  viewMain: document.getElementById('view-main'),
-  viewSettings: document.getElementById('view-settings'),
-  tabs: document.getElementById('session-tabs'),
-  btnBarNew: document.getElementById('btn-bar-new'),
-  btnBarBrowse: document.getElementById('btn-bar-browse'),
-  chatPicker: document.getElementById('chat-picker'),
-  btnPickerClose: document.getElementById('btn-picker-close'),
-  pickerList: document.getElementById('picker-list'),
-  approvalBox: document.getElementById('approval-box'),
-  queuedBar: document.getElementById('queued-bar'),
-  queuedText: document.getElementById('queued-text'),
-  btnClearQueue: document.getElementById('btn-clear-queue'),
-  responseCard: document.getElementById('response-card'),
-  responseLabel: document.getElementById('response-label'),
-  responseBody: document.getElementById('response-body'),
-  btnCopy: document.getElementById('btn-copy'),
-  activityCard: document.getElementById('activity-card'),
-  activityCount: document.getElementById('activity-count'),
-  activityList: document.getElementById('activity-list'),
-  emptyState: document.getElementById('empty-state'),
-  emptyPetImg: document.getElementById('empty-pet-img'),
-  btnEmptyDemo: document.getElementById('btn-empty-demo'),
-  toast: document.getElementById('toast'),
-  settingsToast: document.getElementById('settings-toast'),
-  newChatBar: document.getElementById('new-chat-bar'),
-  btnCancelNewChat: document.getElementById('btn-cancel-new-chat'),
-  idleChatBar: document.getElementById('idle-chat-bar'),
-  btnIdleContinue: document.getElementById('btn-idle-continue'),
-  btnIdleNew: document.getElementById('btn-idle-new'),
-  followupForm: document.getElementById('followup-form'),
-  followupInput: document.getElementById('followup-input'),
-  followupBtn: document.getElementById('followup-btn'),
-  skinGrid: document.getElementById('skin-grid'),
-  gateSwitch: document.getElementById('gate-switch'),
-  gateHint: document.getElementById('gate-hint'),
-  shortcutPills: document.getElementById('shortcut-pills'),
-  btnMuteToggle: document.getElementById('btn-mute-toggle'),
-  btnDemo: document.getElementById('btn-demo'),
-  btnHide: document.getElementById('btn-hide'),
+  dot: /** @type {HTMLElement} */ (byId('status-dot')),
+  title: /** @type {HTMLElement} */ (byId('status-title')),
+  meta: /** @type {HTMLElement} */ (byId('status-meta')),
+  btnFocus: /** @type {HTMLButtonElement} */ (byId('btn-focus')),
+  btnSettings: /** @type {HTMLButtonElement} */ (byId('btn-settings')),
+  btnClose: /** @type {HTMLButtonElement} */ (byId('btn-close')),
+  viewMain: /** @type {HTMLElement} */ (byId('view-main')),
+  viewSettings: /** @type {HTMLElement} */ (byId('view-settings')),
+  tabs: /** @type {HTMLElement} */ (byId('session-tabs')),
+  btnBarNew: /** @type {HTMLButtonElement} */ (byId('btn-bar-new')),
+  btnBarBrowse: /** @type {HTMLButtonElement} */ (byId('btn-bar-browse')),
+  chatPicker: /** @type {HTMLElement} */ (byId('chat-picker')),
+  btnPickerClose: /** @type {HTMLButtonElement} */ (byId('btn-picker-close')),
+  pickerList: /** @type {HTMLElement} */ (byId('picker-list')),
+  approvalBox: /** @type {HTMLElement} */ (byId('approval-box')),
+  queuedBar: /** @type {HTMLElement} */ (byId('queued-bar')),
+  queuedText: /** @type {HTMLElement} */ (byId('queued-text')),
+  btnClearQueue: /** @type {HTMLButtonElement} */ (byId('btn-clear-queue')),
+  responseCard: /** @type {HTMLElement} */ (byId('response-card')),
+  responseLabel: /** @type {HTMLElement} */ (byId('response-label')),
+  responseBody: /** @type {HTMLElement} */ (byId('response-body')),
+  btnCopy: /** @type {HTMLButtonElement} */ (byId('btn-copy')),
+  activityCard: /** @type {HTMLDetailsElement} */ (byId('activity-card')),
+  activityCount: /** @type {HTMLElement} */ (byId('activity-count')),
+  activityList: /** @type {HTMLElement} */ (byId('activity-list')),
+  emptyState: /** @type {HTMLElement} */ (byId('empty-state')),
+  emptyPetImg: /** @type {HTMLImageElement} */ (byId('empty-pet-img')),
+  btnEmptyDemo: /** @type {HTMLButtonElement} */ (byId('btn-empty-demo')),
+  toast: /** @type {HTMLElement} */ (byId('toast')),
+  settingsToast: /** @type {HTMLElement} */ (byId('settings-toast')),
+  newChatBar: /** @type {HTMLElement} */ (byId('new-chat-bar')),
+  btnCancelNewChat: /** @type {HTMLButtonElement} */ (byId('btn-cancel-new-chat')),
+  idleChatBar: /** @type {HTMLElement} */ (byId('idle-chat-bar')),
+  btnIdleContinue: /** @type {HTMLButtonElement} */ (byId('btn-idle-continue')),
+  btnIdleNew: /** @type {HTMLButtonElement} */ (byId('btn-idle-new')),
+  followupForm: /** @type {HTMLFormElement} */ (byId('followup-form')),
+  followupInput: /** @type {HTMLInputElement} */ (byId('followup-input')),
+  followupBtn: /** @type {HTMLButtonElement} */ (byId('followup-btn')),
+  skinGrid: /** @type {HTMLElement} */ (byId('skin-grid')),
+  gateSwitch: /** @type {HTMLElement} */ (byId('gate-switch')),
+  gateHint: /** @type {HTMLElement} */ (byId('gate-hint')),
+  shortcutPills: /** @type {HTMLElement} */ (byId('shortcut-pills')),
+  btnMuteToggle: /** @type {HTMLButtonElement} */ (byId('btn-mute-toggle')),
+  btnDemo: /** @type {HTMLButtonElement} */ (byId('btn-demo')),
+  btnHide: /** @type {HTMLButtonElement} */ (byId('btn-hide')),
 };
 
 let apiBase = 'http://127.0.0.1:47821';
 let token = '';
+/** @type {import('../types.d.ts').PublicState | null} */
 let state = null;
+/** @type {import('../types.d.ts').PetCatalogItem[]} */
 let petsCatalog = [];
 let selectedSessionId = '';
 let lastApprovalId = '';
@@ -65,7 +70,9 @@ let settingsOpen = false;
 let newChatMode = false;
 let pickerOpen = false;
 let skinGridBuilt = false;
+/** @type {ReturnType<typeof setTimeout> | null} */
 let toastTimer = null;
+/** @type {EventSource | null} */
 let eventSource = null;
 
 function headers(json = false) {
@@ -84,9 +91,15 @@ function showToast(msg) {
   }, 2200);
 }
 
+/**
+ * @param {string} url
+ * @param {RequestInit} [opts]
+ * @returns {Promise<any>}
+ */
 async function safeFetchJson(url, opts = {}) {
   try {
     const res = await fetch(url, opts);
+    /** @type {any} */
     let data = null;
     try {
       data = await res.json();
@@ -112,16 +125,15 @@ function setSettingsView(open) {
 }
 
 function shortLabel(s, max = 18) {
-  const raw = String(s || 'chat').replace(/\s+/g, ' ').trim();
+  const raw = String(s || 'chat')
+    .replace(/\s+/g, ' ')
+    .trim();
   return raw.length > max ? `${raw.slice(0, max - 1)}…` : raw;
 }
 
 function syncComposerPlaceholder(active) {
   const isExistingIdle =
-    !newChatMode &&
-    Boolean(active) &&
-    !active.isDemo &&
-    !['thinking', 'working', 'approval'].includes(active.status);
+    !newChatMode && Boolean(active) && !active.isDemo && !['thinking', 'working', 'approval'].includes(active.status);
 
   el.idleChatBar.classList.toggle('hidden', !isExistingIdle);
   el.followupForm.classList.toggle('hidden', isExistingIdle);
@@ -268,7 +280,8 @@ function renderSkinGrid(activeId) {
     }
     skinGridBuilt = true;
   }
-  el.skinGrid.querySelectorAll('.skin-btn').forEach((btn) => {
+  el.skinGrid.querySelectorAll('.skin-btn').forEach((node) => {
+    const btn = /** @type {HTMLButtonElement} */ (node);
     btn.classList.toggle('active', btn.dataset.petId === activeId);
   });
 }
@@ -303,12 +316,16 @@ function renderApprovals(list) {
     </div>
   `;
 
+  /** @type {NodeListOf<HTMLButtonElement>} */
   const actionBtns = el.approvalBox.querySelectorAll('button[data-action]');
   actionBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const action = btn.dataset.action;
-      const reason = document.getElementById('deny-note')?.value || '';
-      actionBtns.forEach((b) => { b.disabled = true; });
+      const noteEl = /** @type {HTMLInputElement | null} */ (document.getElementById('deny-note'));
+      const reason = noteEl?.value || '';
+      actionBtns.forEach((b) => {
+        b.disabled = true;
+      });
       const res = await safeFetchJson(`${apiBase}/api/approvals/${encodeURIComponent(first.id)}`, {
         method: 'POST',
         headers: headers(true),
@@ -317,7 +334,9 @@ function renderApprovals(list) {
       if (res) {
         showToast(action === 'deny' ? 'Denied' : action === 'ask' ? 'Opening Antigravity…' : 'Approved');
       } else {
-        actionBtns.forEach((b) => { b.disabled = false; });
+        actionBtns.forEach((b) => {
+          b.disabled = false;
+        });
       }
     });
   });
@@ -418,13 +437,17 @@ function applyState(next) {
     hasContent = true;
     el.activityCard.classList.remove('hidden');
     el.activityCount.textContent = String(tools.length);
-    const actSig = tools.slice(0, 8).map((t) => `${t.id}:${t.status}:${t.label}`).join('|');
+    const actSig = tools
+      .slice(0, 8)
+      .map((t) => `${t.id}:${t.status}:${t.label}`)
+      .join('|');
     if (actSig !== lastActivitySig) {
       lastActivitySig = actSig;
       el.activityList.innerHTML = tools
         .slice(0, 8)
         .map(
-          (t) => `<div class="activity-item"><span class="lbl">${window.escapeHtml(t.label)}</span><span class="st ${window.escapeHtml(t.status)}">${window.escapeHtml(t.status)}</span></div>`,
+          (t) =>
+            `<div class="activity-item"><span class="lbl">${window.escapeHtml(t.label)}</span><span class="st ${window.escapeHtml(t.status)}">${window.escapeHtml(t.status)}</span></div>`,
         )
         .join('');
     }
@@ -447,13 +470,15 @@ function applyState(next) {
 
   // Settings controls
   const mode = next.settings?.gateMode || 'auto';
-  el.gateSwitch.querySelectorAll('button[data-mode]').forEach((b) => {
+  el.gateSwitch.querySelectorAll('button[data-mode]').forEach((node) => {
+    const b = /** @type {HTMLButtonElement} */ (node);
     b.classList.toggle('active', b.dataset.mode === mode);
   });
   el.gateHint.textContent = GATE_HINTS[mode] || GATE_HINTS.auto;
 
   const sc = next.settings?.shortcut ?? 'Alt+Shift+A';
-  el.shortcutPills.querySelectorAll('button[data-shortcut]').forEach((b) => {
+  el.shortcutPills.querySelectorAll('button[data-shortcut]').forEach((node) => {
+    const b = /** @type {HTMLButtonElement} */ (node);
     b.classList.toggle('active', b.dataset.shortcut === sc);
   });
 
@@ -486,7 +511,8 @@ el.btnEmptyDemo.addEventListener('click', () =>
 );
 
 // Settings actions
-el.gateSwitch.querySelectorAll('button[data-mode]').forEach((b) => {
+el.gateSwitch.querySelectorAll('button[data-mode]').forEach((node) => {
+  const b = /** @type {HTMLButtonElement} */ (node);
   b.addEventListener('click', async () => {
     const res = await safeFetchJson(`${apiBase}/api/settings`, {
       method: 'POST',
@@ -497,7 +523,8 @@ el.gateSwitch.querySelectorAll('button[data-mode]').forEach((b) => {
   });
 });
 
-el.shortcutPills.querySelectorAll('button[data-shortcut]').forEach((b) => {
+el.shortcutPills.querySelectorAll('button[data-shortcut]').forEach((node) => {
+  const b = /** @type {HTMLButtonElement} */ (node);
   b.addEventListener('click', async () => {
     const val = b.dataset.shortcut;
     const res = await safeFetchJson(`${apiBase}/api/settings`, {

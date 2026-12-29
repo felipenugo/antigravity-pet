@@ -21,11 +21,6 @@ body {
   height: 104px;
   cursor: pointer;
   border-radius: 22px;
-  transition: background-color 0.16s ease;
-}
-
-#pet-hit:hover {
-  background-color: rgba(124, 232, 255, 0.06);
 }
 
 #pet-hit.dragging {
@@ -37,7 +32,6 @@ body {
   height: 104px;
   display: block;
   image-rendering: pixelated;
-  image-rendering: crisp-edges;
 }
 
 /* Minimalist hover icon dock */
@@ -57,12 +51,14 @@ body {
   opacity: 0;
   pointer-events: none;
   transform: translateX(-50%) translateY(-4px);
-  transition: opacity 0.14s ease, transform 0.14s ease;
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease;
 }
 
 /* Invisible hover bridge so moving from pet down to dock stays hovered */
 .quick-dock::before {
-  content: '';
+  content: "";
   position: absolute;
   left: -6px;
   right: -6px;
@@ -86,7 +82,10 @@ body {
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    transform 0.12s ease;
 }
 
 .dock-btn svg {

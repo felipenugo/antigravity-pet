@@ -1,4 +1,4 @@
-(function () {
+(() => {
   const { CONCEPTS, POSES, getSprite, exportSpriteSheetDataUrl, ConceptAnimator } = window.DESIGN_STUDIO;
 
   let activeConcept = 'gravita'; // gravita | geminyx | aero | compare
@@ -157,7 +157,9 @@
   // Wire buttons
   el.backdropTabs.querySelectorAll('button[data-bg]').forEach((b) => {
     b.addEventListener('click', () => {
-      el.backdropTabs.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+      el.backdropTabs.querySelectorAll('button').forEach((x) => {
+        x.classList.remove('active');
+      });
       b.classList.add('active');
       el.stage.className = `stage bg-${b.dataset.bg}`;
     });
@@ -172,7 +174,9 @@
 
   el.scaleButtons.querySelectorAll('button[data-scale]').forEach((b) => {
     b.addEventListener('click', () => {
-      el.scaleButtons.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+      el.scaleButtons.querySelectorAll('button').forEach((x) => {
+        x.classList.remove('active');
+      });
       b.classList.add('active');
       activeScale = Number(b.dataset.scale);
       heroAnimator.resize(activeScale);
@@ -182,7 +186,9 @@
 
   el.motionButtons.querySelectorAll('button[data-motion]').forEach((b) => {
     b.addEventListener('click', () => {
-      el.motionButtons.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+      el.motionButtons.querySelectorAll('button').forEach((x) => {
+        x.classList.remove('active');
+      });
       b.classList.add('active');
       activeMotion = b.dataset.motion;
       heroAnimator.setMotion(activeMotion);

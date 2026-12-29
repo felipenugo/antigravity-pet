@@ -1,23 +1,28 @@
-const hit = document.getElementById('pet-hit');
-const canvas = document.getElementById('pet-canvas');
-const dock = document.getElementById('quick-dock');
-const btnQChat = document.getElementById('btn-q-chat');
-const btnQMute = document.getElementById('btn-q-mute');
-const iconVolOn = document.getElementById('icon-vol-on');
-const iconVolOff = document.getElementById('icon-vol-off');
-const btnQPanel = document.getElementById('btn-q-panel');
+const hit = /** @type {HTMLElement} */ (document.getElementById('pet-hit'));
+const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('pet-canvas'));
+const dock = /** @type {HTMLElement} */ (document.getElementById('quick-dock'));
+const btnQChat = /** @type {HTMLButtonElement} */ (document.getElementById('btn-q-chat'));
+const btnQMute = /** @type {HTMLButtonElement} */ (document.getElementById('btn-q-mute'));
+const iconVolOn = /** @type {SVGElement} */ (/** @type {unknown} */ (document.getElementById('icon-vol-on')));
+const iconVolOff = /** @type {SVGElement} */ (/** @type {unknown} */ (document.getElementById('icon-vol-off')));
+const btnQPanel = /** @type {HTMLButtonElement} */ (document.getElementById('btn-q-panel'));
 const renderer = new window.PixelPetRenderer(canvas);
 
 let apiBase = 'http://127.0.0.1:47821';
 let token = '';
+/** @type {import('../types.d.ts').PetCatalogItem[]} */
 let petsCatalog = [];
 let lastSoundSeq = 0;
 let isMuted = false;
 let dockVisible = false;
+/** @type {ReturnType<typeof setTimeout> | null} */
 let hideDockTimer = null;
 let previewHover = false;
+/** @type {import('../types.d.ts').PetStatus | ''} */
 let previewStatusOverride = '';
+/** @type {import('../types.d.ts').PublicState | null} */
 let lastServerState = null;
+/** @type {EventSource | null} */
 let eventSource = null;
 
 function setDockVisible(visible) {
@@ -76,7 +81,9 @@ function applyState(state) {
       ? `${apiBase}/api/pets/${encodeURIComponent(petId)}/sprite?token=${encodeURIComponent(token)}`
       : '';
 
-  const hasUnread = (state.sessions || []).some((s) => !s.acknowledged && (s.status === 'done' || s.status === 'error'));
+  const hasUnread = (state.sessions || []).some(
+    (s) => !s.acknowledged && (s.status === 'done' || s.status === 'error'),
+  );
   const displayStatus = previewStatusOverride || state.aggregate?.status || 'idle';
 
   renderer.setState({
@@ -91,13 +98,11 @@ function applyState(state) {
   hit.title = `${state.aggregate?.statusText || 'Ready'} — Click: open Antigravity • Drag: move`;
 }
 
-// Dragging moves the toolbar window directly (supports dragging all the way to y = 0!)
+// Dragging uses cursor screen position in Electron main process (zero DPI drift!)
 let dragging = false;
 let moved = false;
-let totalDx = 0;
-let totalDy = 0;
-let lastScreenX = 0;
-let lastScreenY = 0;
+let startScreenX = 0;
+let startScreenY = 0;
 
 hit.addEventListener('mouseenter', showDock);
 hit.addEventListener('mouseleave', scheduleHideDock);
@@ -108,46 +113,44 @@ hit.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   dragging = true;
   moved = false;
-  totalDx = 0;
-  totalDy = 0;
-  lastScreenX = e.screenX;
-  lastScreenY = e.screenY;
+  startScreenX = e.screenX;
+  startScreenY = e.screenY;
+  window.petApi?.dragStart();
   hit.setPointerCapture(e.pointerId);
 });
 
 hit.addEventListener('pointermove', (e) => {
   if (!dragging) return;
-  const dx = e.screenX - lastScreenX;
-  const dy = e.screenY - lastScreenY;
-  totalDx += dx;
-  totalDy += dy;
-  if (Math.hypot(totalDx, totalDy) > 4) {
-    if (!moved) {
-      moved = true;
-      hit.classList.add('dragging');
-      setDockVisible(false);
-      renderer.setHovered(false);
-    }
+  if (!moved && Math.hypot(e.screenX - startScreenX, e.screenY - startScreenY) > 4) {
+    moved = true;
+    hit.classList.add('dragging');
+    setDockVisible(false);
+    renderer.setHovered(false);
+    renderer.setDragging(true);
   }
-  if (moved && (dx !== 0 || dy !== 0)) {
-    lastScreenX = e.screenX;
-    lastScreenY = e.screenY;
-    window.petApi?.dragMove(dx, dy);
+  if (moved) {
+    window.petApi?.dragMove();
   }
 });
 
-hit.addEventListener('pointerup', () => {
+function finishPointer(allowClick) {
   if (!dragging) return;
   dragging = false;
   hit.classList.remove('dragging');
+  renderer.setDragging(false);
   if (moved) {
     window.petApi?.dragEnd();
     return;
   }
-  renderer.pat();
-  window.petSound.play('pat');
-  window.petApi?.focusAntigravity();
-});
+  if (allowClick) {
+    renderer.pat();
+    window.petSound.play('pat');
+    window.petApi?.focusAntigravity();
+  }
+}
+
+hit.addEventListener('pointerup', () => finishPointer(true));
+hit.addEventListener('pointercancel', () => finishPointer(false));
 
 hit.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -234,6 +237,9 @@ async function init() {
   });
   window.petApi?.onPreviewHoverAnim?.((on) => {
     renderer.setHovered(Boolean(on));
+  });
+  window.petApi?.onPreviewDrag?.((on) => {
+    renderer.setDragging(Boolean(on));
   });
   window.petApi?.onPreviewState?.((st) => {
     previewStatusOverride = st?.status || '';

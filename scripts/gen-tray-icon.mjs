@@ -1,8 +1,8 @@
 // Zero-dependency 32x32 RGBA PNG generator for the Antigravity Pet tray icon.
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const outPath = path.resolve(__dirname, '../assets/tray-icon.png');

@@ -1,10 +1,10 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createPetServer } from '../src/main/server.mjs';
 
@@ -55,7 +55,11 @@ test('MCP server exposes sidebar/aux_pane entrypoints, HTML resource, and live c
   });
 
   try {
-    const init = await client.request('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } });
+    const init = await client.request('initialize', {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1.0' },
+    });
     assert.equal(init.result.serverInfo.name, 'antigravity-pet');
     assert.ok(init.result.capabilities.resources);
     assert.ok(init.result.capabilities.tools);

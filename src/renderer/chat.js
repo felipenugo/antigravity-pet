@@ -1,29 +1,33 @@
-const shell = document.getElementById('bubble-shell');
-const chatDot = document.getElementById('chat-dot');
-const chatName = document.getElementById('chat-name');
-const btnOpenPanel = document.getElementById('btn-open-panel');
-const btnClose = document.getElementById('btn-close-chat');
-const replyArea = document.getElementById('reply-area');
-const userEcho = document.getElementById('user-echo');
-const typingRow = document.getElementById('typing-row');
-const typingLabel = document.getElementById('typing-label');
-const bubbleApproval = document.getElementById('bubble-approval');
-const replyBody = document.getElementById('reply-body');
-const replyActions = document.getElementById('reply-actions');
-const btnCopyReply = document.getElementById('btn-copy-reply');
-const chatToast = document.getElementById('chat-toast');
-const chatForm = document.getElementById('chat-form');
-const chatInput = document.getElementById('chat-input');
+const shell = /** @type {HTMLElement} */ (document.getElementById('bubble-shell'));
+const chatDot = /** @type {HTMLElement} */ (document.getElementById('chat-dot'));
+const chatName = /** @type {HTMLElement} */ (document.getElementById('chat-name'));
+const btnOpenPanel = /** @type {HTMLButtonElement} */ (document.getElementById('btn-open-panel'));
+const btnClose = /** @type {HTMLButtonElement} */ (document.getElementById('btn-close-chat'));
+const replyArea = /** @type {HTMLElement} */ (document.getElementById('reply-area'));
+const userEcho = /** @type {HTMLElement} */ (document.getElementById('user-echo'));
+const typingRow = /** @type {HTMLElement} */ (document.getElementById('typing-row'));
+const typingLabel = /** @type {HTMLElement} */ (document.getElementById('typing-label'));
+const bubbleApproval = /** @type {HTMLElement} */ (document.getElementById('bubble-approval'));
+const replyBody = /** @type {HTMLElement} */ (document.getElementById('reply-body'));
+const replyActions = /** @type {HTMLElement} */ (document.getElementById('reply-actions'));
+const btnCopyReply = /** @type {HTMLButtonElement} */ (document.getElementById('btn-copy-reply'));
+const chatToast = /** @type {HTMLElement} */ (document.getElementById('chat-toast'));
+const chatForm = /** @type {HTMLFormElement} */ (document.getElementById('chat-form'));
+const chatInput = /** @type {HTMLInputElement} */ (document.getElementById('chat-input'));
 
 let apiBase = 'http://127.0.0.1:47821';
 let token = '';
+/** @type {import('../types.d.ts').PublicState | null} */
 let state = null;
+/** @type {import('../types.d.ts').PetCatalogItem[]} */
 let petsCatalog = [];
 let activeChatId = '';
 let lastPromptText = '';
 let lastReplySig = '';
 let lastApprovalId = '';
+/** @type {ReturnType<typeof setTimeout> | null} */
 let toastTimer = null;
+/** @type {EventSource | null} */
 let eventSource = null;
 
 function headers(json = false) {
@@ -89,7 +93,9 @@ function renderBubble(next) {
       `;
       bubbleApproval.querySelectorAll('button').forEach((btn) => {
         btn.addEventListener('click', async () => {
-          bubbleApproval.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+          bubbleApproval.querySelectorAll('button').forEach((b) => {
+            b.disabled = true;
+          });
           await fetch(`${apiBase}/api/approvals/${encodeURIComponent(appr.id)}`, {
             method: 'POST',
             headers: headers(true),

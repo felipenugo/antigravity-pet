@@ -2,7 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('petApi', {
   getBootstrap: () => ipcRenderer.invoke('pet:bootstrap'),
-  dragMove: (dx, dy) => ipcRenderer.send('pet:drag-move', { dx: Number(dx) || 0, dy: Number(dy) || 0 }),
+  dragStart: () => ipcRenderer.send('pet:drag-start'),
+  dragMove: () => ipcRenderer.send('pet:drag-move'),
   dragEnd: () => ipcRenderer.send('pet:drag-end'),
   togglePanel: () => ipcRenderer.send('pet:toggle-panel'),
   openPanel: (mode = 'default') => ipcRenderer.send('pet:open-panel', String(mode || 'default')),
@@ -38,6 +39,11 @@ contextBridge.exposeInMainWorld('petApi', {
     const fn = (_e, on) => cb(Boolean(on));
     ipcRenderer.on('pet:preview-hover-anim', fn);
     return () => ipcRenderer.removeListener('pet:preview-hover-anim', fn);
+  },
+  onPreviewDrag: (cb) => {
+    const fn = (_e, on) => cb(Boolean(on));
+    ipcRenderer.on('pet:preview-drag', fn);
+    return () => ipcRenderer.removeListener('pet:preview-drag', fn);
   },
   onPreviewState: (cb) => {
     const fn = (_e, st) => cb(st || null);

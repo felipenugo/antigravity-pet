@@ -8,7 +8,7 @@ class PetSound {
   ensureContext() {
     if (this.muted) return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const AudioCtx = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
@@ -18,6 +18,14 @@ class PetSound {
     return this.ctx;
   }
 
+  /**
+   * @param {number} freq
+   * @param {number} startOffset
+   * @param {number} duration
+   * @param {number} [volume]
+   * @param {OscillatorType} [type]
+   * @param {number | null} [slideTo]
+   */
   tone(freq, startOffset, duration, volume = 0.06, type = 'sine', slideTo = null) {
     const ctx = this.ensureContext();
     if (!ctx) return;

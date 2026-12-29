@@ -21,8 +21,8 @@ jobs:
       - name: Install (skip Electron binary download, not needed for tests)
         run: npm ci
         env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - name: Syntax check
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Check (syntax, types, lint)
         run: npm run check
       - name: Unit & integration tests
         run: npm test

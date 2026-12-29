@@ -25,7 +25,7 @@ body {
   height: 264px;
   background: transparent;
   overflow: hidden;
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--text);
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
@@ -110,10 +110,21 @@ body {
   background: var(--green);
   flex-shrink: 0;
 }
-.dot.thinking { background: var(--violet); box-shadow: 0 0 7px rgba(167, 139, 250, 0.7); }
-.dot.working { background: var(--blue); box-shadow: 0 0 7px rgba(94, 156, 255, 0.7); }
-.dot.approval { background: var(--amber); box-shadow: 0 0 7px rgba(245, 185, 66, 0.8); }
-.dot.error { background: var(--red); }
+.dot.thinking {
+  background: var(--violet);
+  box-shadow: 0 0 7px rgba(167, 139, 250, 0.7);
+}
+.dot.working {
+  background: var(--blue);
+  box-shadow: 0 0 7px rgba(94, 156, 255, 0.7);
+}
+.dot.approval {
+  background: var(--amber);
+  box-shadow: 0 0 7px rgba(245, 185, 66, 0.8);
+}
+.dot.error {
+  background: var(--red);
+}
 
 .head-left strong {
   font-size: 11.5px;
@@ -140,7 +151,9 @@ body {
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition:
+    background 0.12s,
+    color 0.12s;
 }
 .icon-btn svg {
   width: 12px;
@@ -215,8 +228,16 @@ body {
 }
 
 @keyframes bounceDot {
-  0%, 80%, 100% { transform: translateY(0); opacity: 0.5; }
-  40% { transform: translateY(-3px); opacity: 1; }
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  40% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
 }
 
 .md-body {
@@ -227,7 +248,7 @@ body {
   user-select: text;
 }
 .md-body code {
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: "Cascadia Code", Consolas, monospace;
   font-size: 10px;
   background: rgba(255, 255, 255, 0.08);
   padding: 1px 4px;
@@ -284,8 +305,14 @@ body {
   font-weight: 600;
   cursor: pointer;
 }
-.appr-allow { background: var(--green); color: #052518; }
-.appr-deny { background: rgba(242, 109, 125, 0.22); color: #ff9ba7; }
+.appr-allow {
+  background: var(--green);
+  color: #052518;
+}
+.appr-deny {
+  background: rgba(242, 109, 125, 0.22);
+  color: #ff9ba7;
+}
 
 .chat-toast {
   font-size: 10px;

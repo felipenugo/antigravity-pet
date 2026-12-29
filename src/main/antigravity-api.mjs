@@ -18,8 +18,11 @@ function isUsable(ls, fetchImpl) {
  * Create a new Antigravity conversation and optionally submit its first prompt.
  * Omits `projectId` when unset or `"outside-of-project"`, and retries once without
  * `projectId` if the Language Server rejects the first request.
+ * @param {import('../types.d.ts').LsEnv} ls
+ * @param {{ text: string, title?: string, fetchImpl?: typeof globalThis.fetch }} opts
  */
-export async function createConversation(ls, { text, title = '', fetchImpl = globalThis.fetch } = {}) {
+export async function createConversation(ls, opts) {
+  const { text, title = '', fetchImpl = globalThis.fetch } = opts;
   if (!isUsable(ls, fetchImpl)) return { ok: false, reason: 'unavailable' };
 
   const post = async (includeProject) => {
@@ -50,8 +53,11 @@ export async function createConversation(ls, { text, title = '', fetchImpl = glo
 
 /**
  * Fetch metadata for a single conversation (used for refreshing auto-generated titles).
+ * @param {import('../types.d.ts').LsEnv} ls
+ * @param {{ conversationId: string, fetchImpl?: typeof globalThis.fetch }} opts
  */
-export async function getConversation(ls, { conversationId, fetchImpl = globalThis.fetch } = {}) {
+export async function getConversation(ls, opts) {
+  const { conversationId, fetchImpl = globalThis.fetch } = opts;
   if (!isUsable(ls, fetchImpl) || !conversationId) return null;
   try {
     const res = await fetchImpl(`http://${ls.address}/product.v1.ConversationService/GetConversation`, {
@@ -75,6 +81,9 @@ export async function getConversation(ls, { conversationId, fetchImpl = globalTh
 
 /**
  * List recent interactive Antigravity conversations (non-archived).
+ * @param {import('../types.d.ts').LsEnv} ls
+ * @param {{ pageSize?: number, fetchImpl?: typeof globalThis.fetch }} [opts]
+ * @returns {Promise<import('../types.d.ts').ConversationSummary[]>}
  */
 export async function listConversations(ls, { pageSize = 18, fetchImpl = globalThis.fetch } = {}) {
   if (!isUsable(ls, fetchImpl)) return [];
