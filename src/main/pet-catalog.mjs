@@ -36,7 +36,7 @@ function isValidPetId(id) {
 function scanSpritesheetDir(baseDir, source) {
   const out = [];
   if (!baseDir || !fs.existsSync(baseDir)) return out;
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(baseDir, { withFileTypes: true });
   } catch {
@@ -100,7 +100,7 @@ export function listPets(dirs = {}) {
  */
 export function resolvePetSprite(petId, dirs = {}) {
   if (typeof petId !== 'string') return null;
-  let all = [];
+  let all;
   if (petId.startsWith('custom:')) {
     all = scanSpritesheetDir(dirs.customDir ?? getCustomPetsDir(), 'custom');
   } else if (petId.startsWith('codex:')) {

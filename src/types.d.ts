@@ -173,10 +173,24 @@ export interface PixelPetRendererInstance {
   pat: () => void;
 }
 
+export interface PetSpritesApi {
+  hasBuiltin: (petId: string) => boolean;
+  getSpriteCanvas: (petId: string, pose: string) => HTMLCanvasElement;
+  drawGroundShadow: (
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    alpha?: number,
+  ) => void;
+}
+
 declare global {
   interface Window {
     petApi?: PetApi;
     petSound: PetSoundApi;
+    PetSprites: PetSpritesApi;
     PixelPetRenderer: new (canvas: HTMLCanvasElement) => PixelPetRendererInstance;
     renderPetThumbnailDataUrl: (petId: string, size?: number) => string;
     escapeHtml: (s: unknown) => string;

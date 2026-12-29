@@ -1,21 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  app,
-  BrowserWindow,
-  clipboard,
-  globalShortcut,
-  ipcMain,
-  Menu,
-  Notification,
-  nativeImage,
-  screen,
-  Tray,
-} from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, Notification, screen } from 'electron';
 import { getInstallInfoPath, writeJsonAtomic } from './paths.mjs';
 import { listPets, resolvePetSprite } from './pet-catalog.mjs';
 import { createPetServer, DEFAULT_PORT } from './server.mjs';
+import { createTrayController } from './tray.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -57,8 +47,6 @@ let chatWin = null;
 let panelDestroyTimer = null;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let chatDestroyTimer = null;
-/** @type {Tray | null} */
-let tray = null;
 /** @type {ReturnType<typeof import('./server.mjs').createPetServer> | null} */
 let petServer = null;
 let isQuitting = false;
@@ -237,7 +225,7 @@ function scheduleChatDestroy() {
 
 function ensureChatWin() {
   if (chatWin && !chatWin.isDestroyed()) return chatWin;
-  chatWin = createPopupWindow(CHAT_W, CHAT_H, '../renderer/chat.html');
+  chatWin = createPopupWindow(CHAT_W, CHAT_H, '../renderer/chat/index.html');
 
   chatWin.on('blur', () => {
     if (!chatWin || chatWin.isDestroyed()) return;
@@ -289,7 +277,7 @@ function hideChatBubble() {
 function ensurePanelWin() {
   if (panelWin && !panelWin.isDestroyed()) return panelWin;
 
-  panelWin = createPopupWindow(PANEL_W, PANEL_H, '../renderer/panel.html');
+  panelWin = createPopupWindow(PANEL_W, PANEL_H, '../renderer/panel/index.html');
 
   panelWin.on('blur', () => {
     const pending = petServer?.getPublicState()?.pendingApprovals?.length || 0;
@@ -408,105 +396,29 @@ function syncLoginItem(enabled) {
   }
 }
 
-function buildTrayMenu() {
-  const s = petServer
-    ? petServer.getSettings()
-    : { gateMode: 'auto', petId: 'astro', muted: false, shortcut: 'Alt+Shift+A' };
-  const visible = petWin && !petWin.isDestroyed() && petWin.isVisible();
-  const pets = listPets();
-
-  return Menu.buildFromTemplate([
-    {
-      label: visible ? 'Hide Pet' : 'Show Pet',
-      accelerator: s.shortcut || undefined,
-      click: () => togglePet(),
-    },
-    {
-      label: 'Open Control Panel',
-      click: () => showPanel('default'),
-    },
-    {
-      label: 'New Chat',
-      click: () => showPanel('new-chat'),
-    },
-    { type: 'separator' },
-    {
-      label: 'Approval Gate',
-      submenu: [
-        {
-          label: 'Auto (Observe only)',
-          type: 'radio',
-          checked: s.gateMode === 'auto',
-          click: () => petServer?.updateSettings({ gateMode: 'auto' }),
-        },
-        {
-          label: 'Smart (Commands & Edits)',
-          type: 'radio',
-          checked: s.gateMode === 'smart',
-          click: () => petServer?.updateSettings({ gateMode: 'smart' }),
-        },
-        {
-          label: 'All Tools',
-          type: 'radio',
-          checked: s.gateMode === 'all',
-          click: () => petServer?.updateSettings({ gateMode: 'all' }),
-        },
-      ],
-    },
-    {
-      label: 'Pet',
-      submenu: pets.map((p) => ({
-        label: p.name,
-        type: 'radio',
-        checked: s.petId === p.id,
-        click: () => petServer?.updateSettings({ petId: p.id }),
-      })),
-    },
-    {
-      label: s.muted ? 'Unmute Chimes' : 'Mute Chimes',
-      type: 'checkbox',
-      checked: s.muted,
-      click: () => petServer?.updateSettings({ muted: !s.muted }),
-    },
-    { type: 'separator' },
-    {
-      label: 'Run Demo',
-      click: () => {
-        showPanel();
-        petServer?.startDemo();
-      },
-    },
-    {
-      label: 'Focus Antigravity',
-      click: () => focusAntigravityWindow().catch(() => {}),
-    },
-    {
-      label: 'Reset Position',
-      click: () => {
-        if (!petWin || petWin.isDestroyed()) return;
-        const pos = getDefaultPetPos();
-        petWin.setBounds({ x: pos.x, y: pos.y, width: PET_W, height: PET_H }, false);
-        petServer?.updateSettings({ anchor: { x: pos.x + PET_PAD_X + PET_SPRITE, y: pos.y + PET_SPRITE } });
-        if (panelWin?.isVisible()) positionPanelNextToPet();
-      },
-    },
-    { type: 'separator' },
-    {
-      label: 'Quit Antigravity Pet',
-      click: () => {
-        petServer?.updateSettings({ lastQuitAt: Date.now() });
-        isQuitting = true;
-        app.quit();
-      },
-    },
-  ]);
-}
+const trayController = createTrayController({
+  getPetServer: () => petServer,
+  isPetVisible: () => Boolean(petWin && !petWin.isDestroyed() && petWin.isVisible()),
+  togglePet: () => togglePet(),
+  showPet: () => showPet(),
+  showPanel: (mode) => showPanel(mode),
+  togglePanel: () => togglePanel(),
+  resetPosition: () => {
+    if (!petWin || petWin.isDestroyed()) return;
+    const pos = getDefaultPetPos();
+    petWin.setBounds({ x: pos.x, y: pos.y, width: PET_W, height: PET_H }, false);
+    petServer?.updateSettings({ anchor: { x: pos.x + PET_PAD_X + PET_SPRITE, y: pos.y + PET_SPRITE } });
+    if (panelWin?.isVisible()) positionPanelNextToPet();
+  },
+  quit: () => {
+    petServer?.updateSettings({ lastQuitAt: Date.now() });
+    isQuitting = true;
+    app.quit();
+  },
+});
 
 function refreshTray() {
-  if (!tray || tray.isDestroyed()) return;
-  const s = petServer ? petServer.getSettings() : { shortcut: 'Alt+Shift+A' };
-  tray.setToolTip(s.shortcut ? `Antigravity Pet (${s.shortcut})` : 'Antigravity Pet');
-  tray.setContextMenu(buildTrayMenu());
+  trayController.refresh();
 }
 
 function createPetWindow() {
@@ -554,7 +466,7 @@ function createPetWindow() {
   petHoverExpanded = true; // force initial applyPetShape(false) to call setShape
   applyPetShape(false);
   lockDownWebContents(petWin);
-  petWin.loadFile(path.resolve(__dirname, '../renderer/pet.html'));
+  petWin.loadFile(path.resolve(__dirname, '../renderer/pet/index.html'));
 
   petWin.on('close', (e) => {
     if (!isQuitting) {
@@ -565,14 +477,7 @@ function createPetWindow() {
 }
 
 function createTray() {
-  const iconPath = path.resolve(__dirname, '../../assets/tray-icon.png');
-  const icon = nativeImage.createFromPath(iconPath);
-  tray = new Tray(icon);
-  refreshTray();
-  tray.on('click', () => {
-    if (!petWin?.isVisible()) showPet();
-    else togglePanel();
-  });
+  trayController.create(path.resolve(__dirname, '../../assets/tray-icon.png'));
 }
 
 function registerIpc() {
@@ -641,9 +546,7 @@ function registerIpc() {
   });
 
   ipcMain.on('pet:show-context-menu', () => {
-    // Do NOT pass `{ window: petWin }`: on Windows 11 it triggers WM_NCACTIVATE
-    // which can paint a white non-client title bar over a frameless transparent window.
-    buildTrayMenu().popup();
+    trayController.popup();
   });
 }
 

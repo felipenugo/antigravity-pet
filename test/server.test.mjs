@@ -20,7 +20,7 @@ async function reqJson(url, { method = 'GET', token = '', body, headers = {} } =
     headers: hdrs,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  let json = null;
+  let json;
   try {
     json = await res.json();
   } catch {

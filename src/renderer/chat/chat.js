@@ -17,9 +17,9 @@ const chatInput = /** @type {HTMLInputElement} */ (document.getElementById('chat
 
 let apiBase = 'http://127.0.0.1:47821';
 let token = '';
-/** @type {import('../types.d.ts').PublicState | null} */
+/** @type {import('../../types.d.ts').PublicState | null} */
 let state = null;
-/** @type {import('../types.d.ts').PetCatalogItem[]} */
+/** @type {import('../../types.d.ts').PetCatalogItem[]} */
 let petsCatalog = [];
 let activeChatId = '';
 let lastPromptText = '';
