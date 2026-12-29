@@ -7,7 +7,7 @@
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "==> Installing Antigravity Pet v2" -ForegroundColor Cyan
+Write-Host "==> Installing Antigravity Pet" -ForegroundColor Cyan
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   throw "Node.js 20+ is required. Install it from https://nodejs.org/"
@@ -33,7 +33,7 @@ if (Test-Path "$PSScriptRoot\..\package.json") {
 Push-Location $AppDir
 try {
   Write-Host "==> Installing dependencies..."
-  npm install
+  npm install --omit=dev --no-fund --no-audit
 
   # Ensure Electron prebuilt binary exists (handles npm allowScripts / Node 24+ extraction quirks)
   $ElectronExe = Join-Path $AppDir "node_modules\electron\dist\electron.exe"
@@ -53,8 +53,10 @@ try {
     }
   }
 
-  Write-Host "==> Building MCP App sidebar and tray icon..."
-  npm run build
+  if (-not (Test-Path "assets\tray-icon.png") -and (Test-Path "tools\gen-tray-icon.mjs")) {
+    Write-Host "==> Generating tray icon..."
+    node "tools\gen-tray-icon.mjs"
+  }
 
   Write-Host "==> Installing native Antigravity plugin (hooks + sidebar + /pet)..."
   node "bin\cli.mjs" install

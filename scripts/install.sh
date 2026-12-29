@@ -5,7 +5,7 @@ REPO_URL="${ANTIGRAVITY_PET_REPO:-https://github.com/felipenugo/antigravity-pet.
 INSTALL_DIR="${ANTIGRAVITY_PET_DIR:-$HOME/.antigravity-pet/app}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "==> Installing Antigravity Pet v2"
+echo "==> Installing Antigravity Pet"
 
 command -v node >/dev/null 2>&1 || { echo "Node.js 20+ is required."; exit 1; }
 command -v git >/dev/null 2>&1 || { echo "Git is required."; exit 1; }
@@ -22,9 +22,11 @@ else
 fi
 
 cd "$APP_DIR"
-npm install
+npm install --omit=dev --no-fund --no-audit
 node node_modules/electron/install.js || true
-npm run build
+if [[ ! -f assets/tray-icon.png && -f tools/gen-tray-icon.mjs ]]; then
+  node tools/gen-tray-icon.mjs
+fi
 node bin/cli.mjs install
 node bin/cli.mjs start --detached
 

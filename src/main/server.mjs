@@ -5,19 +5,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConversation, getConversation, listConversations } from './antigravity-api.mjs';
 import { extractToken, isAllowedHost, loadOrCreateToken, tokensEqual } from './auth.mjs';
+import { createDemoController } from './demo.mjs';
 import { getConfigPath, getTokenPath, readJsonSafe, writeJsonAtomic } from './paths.mjs';
+import { DEFAULT_SETTINGS, normalizeSettings, VALID_GATE_MODES } from './settings.mjs';
 import { READ_ONLY_TOOLS, sanitizeArgs, summarizeTool } from './tools.mjs';
 import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.8.1';
-
-const LEGACY_PET_MAP = {
-  astroneko: 'astro',
-  lumi: 'nova',
-  ghosty: 'bit',
-};
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.9.0';
 
 export const DEFAULT_PORT = 47821;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 285_000;
@@ -27,8 +23,7 @@ export const MAX_RESPONSE_CHARS = 20_000;
 export const SLEEP_AFTER_MS = 10 * 60 * 1000;
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
-export const VALID_GATE_MODES = new Set(['auto', 'smart', 'all']);
-export { READ_ONLY_TOOLS, summarizeTool };
+export { DEFAULT_SETTINGS, READ_ONLY_TOOLS, summarizeTool, VALID_GATE_MODES };
 
 /** Higher wins when several conversations run at once. */
 const STATUS_PRIORITY = {
@@ -41,41 +36,8 @@ const STATUS_PRIORITY = {
   sleeping: 1,
 };
 
-export const DEFAULT_SETTINGS = Object.freeze({
-  gateMode: 'auto',
-  petId: 'astro',
-  muted: false,
-  shortcut: 'Alt+Shift+A',
-  autoLaunch: true,
-  launchAtLogin: true,
-  notifications: true,
-  anchor: null, // { x, y } = bottom-right corner of the pet window on screen
-  lastQuitAt: 0,
-});
-
-const SHORTCUT_RE = /^(?:(?:CommandOrControl|Ctrl|Control|Alt|Option|Shift|Super|Meta)\+){1,3}[A-Za-z0-9]$/;
 const LOOPBACK_ADDR_RE = /^(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}$/i;
 const VALID_APPROVAL_ACTIONS = new Set(['allow', 'allow_session', 'deny', 'ask']);
-
-function normalizeSettings(raw = {}) {
-  /** @type {import('../types.d.ts').PetSettings} */
-  const s = { ...DEFAULT_SETTINGS };
-  if (VALID_GATE_MODES.has(raw.gateMode)) s.gateMode = raw.gateMode;
-  // v1 used `skin`; keep users' choice working.
-  const pet = typeof raw.petId === 'string' ? raw.petId : typeof raw.skin === 'string' ? raw.skin : '';
-  if (/^[\w.:-]{1,80}$/.test(pet)) s.petId = LEGACY_PET_MAP[pet] || pet;
-  for (const key of ['muted', 'autoLaunch', 'launchAtLogin', 'notifications']) {
-    if (typeof raw[key] === 'boolean') s[key] = raw[key];
-  }
-  if (typeof raw.shortcut === 'string' && (raw.shortcut === '' || SHORTCUT_RE.test(raw.shortcut))) {
-    s.shortcut = raw.shortcut;
-  }
-  if (raw.anchor && Number.isFinite(raw.anchor.x) && Number.isFinite(raw.anchor.y)) {
-    s.anchor = { x: Math.round(raw.anchor.x), y: Math.round(raw.anchor.y) };
-  }
-  if (Number.isFinite(raw.lastQuitAt)) s.lastQuitAt = raw.lastQuitAt;
-  return s;
-}
 
 function truncate(str, max) {
   if (typeof str !== 'string') return '';
@@ -188,7 +150,6 @@ export function createPetServer(options = {}) {
   const pendingApprovals = new Map();
   /** @type {Set<http.ServerResponse>} */
   const sseClients = new Set();
-  const demoTimers = new Set();
 
   // Credentials for ConversationService, kept in memory only (never persisted).
   const ls = { address: '', csrfToken: '', projectId: '' };
@@ -689,105 +650,17 @@ export function createPetServer(options = {}) {
     return createNewConversation(text);
   }
 
-  function clearDemo() {
-    for (const t of demoTimers) clearTimeout(t);
-    demoTimers.clear();
-  }
-
-  function later(ms, fn) {
-    const t = setTimeout(() => {
-      demoTimers.delete(t);
-      fn();
-    }, ms);
-    t.unref?.();
-    demoTimers.add(t);
-  }
-
-  function startDemo() {
-    clearDemo();
-    for (const [id, a] of pendingApprovals) {
-      if (a.isDemo) {
-        clearTimeout(a.timer);
-        pendingApprovals.delete(id);
-      }
-    }
-    const s = getSession('demo');
-    Object.assign(s, createSession('demo'), {
-      isDemo: true,
-      title: 'Demo · Polish the floating pet',
-      titleSource: 'antigravity',
-      lastPrompt: 'Polish the floating pet and make sure the tests pass',
-      model: 'gemini-demo',
-      tokens: { input: 18200, output: 2400, cacheRead: 9100, total: 20600 },
-      status: 'thinking',
-      statusText: 'Thinking…',
-      acknowledged: false,
-      turnStartedAt: Date.now(),
-    });
-    touch(s);
-    broadcast();
-
-    later(1800, () => {
-      const sum = summarizeTool('edit_file', { Path: 'src/renderer/app.js' });
-      s.status = 'working';
-      s.statusText = sum.label;
-      s.currentTool = { name: 'edit_file', ...sum };
-      pushTool(s, { id: 'demo-edit', name: 'edit_file', ...sum, status: 'done', at: Date.now() });
-      touch(s);
-      broadcast();
-    });
-
-    later(4200, () => {
-      const args = { CommandLine: 'npm test', toolSummary: 'Run the test suite' };
-      const sum = summarizeTool('run_command', args);
-      const approvalId = `demo-${crypto.randomUUID().slice(0, 8)}`;
-      s.status = 'approval';
-      s.statusText = `Needs approval · ${sum.label}`;
-      s.currentTool = { name: 'run_command', ...sum };
-      pushTool(s, { id: 'demo-cmd', name: 'run_command', ...sum, status: 'pending', at: Date.now() });
-      cue('approval');
-      touch(s);
-      onNotify({ type: 'approval', sessionId: s.id, title: s.title, text: sum.label });
-
-      const finish = (denied) => {
-        const t = s.recentTools.find((x) => x.id === 'demo-cmd');
-        if (t) t.status = denied ? 'denied' : 'done';
-        s.status = 'working';
-        s.statusText = denied ? 'Skipping the tests' : 'Running the test suite';
-        touch(s);
-        broadcast();
-        later(1600, () => {
-          s.status = 'done';
-          s.statusText = 'Done';
-          s.currentTool = null;
-          s.acknowledged = false;
-          s.lastResponse = denied
-            ? 'Understood — I **skipped** `npm test` as you asked.\n\n- Polished the bubble layout\n- Kept the pet calm while idle\n\nYou can approve or deny any tool right from the pet.'
-            : 'All done! ✨\n\n- Polished the bubble layout\n- Kept the pet calm while idle\n- `npm test` → **18 passed**\n\nApprove, deny or queue follow-ups right from the pet.';
-          cue('done');
-          touch(s);
-          broadcast();
-        });
-      };
-
-      const timer = setTimeout(() => {
-        if (pendingApprovals.delete(approvalId)) finish(false);
-      }, 60_000);
-      timer.unref?.();
-      pendingApprovals.set(approvalId, {
-        id: approvalId,
-        conversationId: s.id,
-        toolName: 'run_command',
-        args,
-        ...sum,
-        createdAt: Date.now(),
-        isDemo: true,
-        timer,
-        resolve: (decision) => finish(decision.decision === 'deny'),
-      });
-      broadcast();
-    });
-  }
+  const { startDemo, clearDemo } = createDemoController({
+    getSession,
+    createSession,
+    pendingApprovals,
+    summarizeTool,
+    pushTool,
+    touch,
+    cue,
+    onNotify,
+    broadcast,
+  });
 
   function authorized(req, url, opts) {
     return tokensEqual(extractToken(req, url, opts), token);

@@ -189,8 +189,10 @@ async function cmdSetup(extraArgs = []) {
     }
   }
 
-  if (!fs.existsSync(path.join(appRoot, 'assets', 'tray-icon.png'))) {
-    spawnSync(process.execPath, [path.join(appRoot, 'scripts', 'gen-tray-icon.mjs')], {
+  const trayIcon = path.join(appRoot, 'assets', 'tray-icon.png');
+  const genScript = path.join(appRoot, 'tools', 'gen-tray-icon.mjs');
+  if (!fs.existsSync(trayIcon) && fs.existsSync(genScript)) {
+    spawnSync(process.execPath, [genScript], {
       cwd: appRoot,
       stdio: 'inherit',
     });

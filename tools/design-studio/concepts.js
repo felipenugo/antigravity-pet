@@ -162,19 +162,6 @@
       }
     }
   }
-  function star4(g, cx, cy, r, coreCh, tipCh) {
-    for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
-      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
-        const ax = Math.abs(x + 0.5 - cx);
-        const ay = Math.abs(y + 0.5 - cy);
-        const d = ax ** 0.62 + ay ** 0.62;
-        const maxD = r ** 0.62;
-        if (d <= maxD) {
-          px(g, x, y, d < maxD * 0.55 ? coreCh : tipCh);
-        }
-      }
-    }
-  }
   function diamond(g, cx, cy, r, ch) {
     for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
       for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {

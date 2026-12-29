@@ -10,7 +10,7 @@ const renderer = new window.PixelPetRenderer(canvas);
 
 let apiBase = 'http://127.0.0.1:47821';
 let token = '';
-/** @type {import('../types.d.ts').PetCatalogItem[]} */
+/** @type {import('../../types.d.ts').PetCatalogItem[]} */
 let petsCatalog = [];
 let lastSoundSeq = 0;
 let isMuted = false;
@@ -18,9 +18,9 @@ let dockVisible = false;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let hideDockTimer = null;
 let previewHover = false;
-/** @type {import('../types.d.ts').PetStatus | ''} */
+/** @type {import('../../types.d.ts').PetStatus | ''} */
 let previewStatusOverride = '';
-/** @type {import('../types.d.ts').PublicState | null} */
+/** @type {import('../../types.d.ts').PublicState | null} */
 let lastServerState = null;
 /** @type {EventSource | null} */
 let eventSource = null;

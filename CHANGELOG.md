@@ -3,6 +3,20 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.9.0] - 2026-12-29
+
+### Changed
+
+- **Cleaner project layout:** separated dev-only tooling and the 2D Design Studio into `tools/` (keeping `scripts/` strictly for `hook-bridge.mjs` and public install scripts `install.ps1`/`install.sh`), moved MCP App source to `src/mcp-app/panel.js`, and organized `src/renderer/` into `shared/`, `pet/`, `panel/`, and `chat/`.
+- **Modularized renderer & main process:** split `pixel-art.js` into `src/renderer/pet/sprites.js` (loaded by both pet & panel thumbnails) and `src/renderer/pet/renderer.js` (animation/action engine), and extracted `src/main/settings.mjs`, `src/main/demo.mjs`, and `src/main/tray.mjs` out of `server.mjs` and `main.mjs`.
+- Updated `CONTRIBUTING.md` and `README.md` with accurate structure maps and Bun dev commands, and added unit tests for `normalizeSettings` in `test/settings.test.mjs`.
+
+### Fixed
+
+- **Non-Bun install scripts:** updated `scripts/install.ps1` and `scripts/install.sh` to run `npm install --omit=dev --no-fund --no-audit` and skip `npm run build` (using committed prebuilt `mcp/app.html` and `assets/tray-icon.png`).
+- **Bun typecheck script shadowing:** switched `package.json` `check` and `typecheck` scripts to `bun --check` so `npm run check` invokes Bun's typechecker directly once instead of recursing through the `"check"` script.
+- Cleared all remaining `bun lint` warnings (`0 errors, 0 warnings`).
+
 ## [2.8.1] - 2026-12-29
 
 ### Fixed

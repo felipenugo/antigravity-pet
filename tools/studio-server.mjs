@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const studioDir = path.resolve(__dirname, '../design-studio');
+const studioDir = path.resolve(__dirname, './design-studio');
 const port = Number(process.env.ANTIGRAVITY_STUDIO_PORT || 47890);
 const host = '127.0.0.1';
 

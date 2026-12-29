@@ -1,6 +1,6 @@
 {
   "name": "antigravity-pet",
-  "version": "2.8.1",
+  "version": "2.9.0",
   "description": "Open-source floating pixel-art companion & native Antigravity plugin with live status, inline tool approvals, global shortcut, sidebar MCP App, and /pet command.",
   "type": "module",
   "main": "src/main/main.mjs",
@@ -22,13 +22,13 @@
     "SECURITY.md"
   ],
   "scripts": {
-    "build": "bun ./scripts/build-mcp-app.mjs && node ./scripts/gen-tray-icon.mjs",
-    "studio": "node ./scripts/studio-server.mjs",
+    "build": "bun ./tools/build-mcp-app.mjs && node ./tools/gen-tray-icon.mjs",
+    "studio": "node ./tools/studio-server.mjs",
     "start": "node ./bin/cli.mjs start",
     "dev": "electron .",
-    "validate-plugin": "node ./scripts/validate-plugin.mjs",
-    "check": "node ./scripts/check.mjs && node ./scripts/validate-plugin.mjs && bun lint && bun fmt --check && npm run typecheck",
-    "typecheck": "bun check",
+    "validate-plugin": "node ./tools/validate-plugin.mjs",
+    "check": "node ./tools/check.mjs && node ./tools/validate-plugin.mjs && bun lint && bun fmt --check && bun --check",
+    "typecheck": "bun --check",
     "lint": "bun lint",
     "format": "bun fmt",
     "format:check": "bun fmt --check",

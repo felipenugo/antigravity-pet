@@ -88,11 +88,25 @@ End-user installation only requires Node.js (zero Bun dependency at install or r
 ```bash
 npm run build            # bundle MCP App (Bun.build) & generate tray icon
 npm run validate-plugin  # strict Google Antigravity plugin & Marketplace check
-npm run check            # syntax, plugin validation, bun lint, bun fmt --check, bun check
-npm run typecheck        # bun check (strict checkJs)
+npm run check            # syntax, plugin validation, bun lint, bun fmt --check, bun --check
+npm run typecheck        # bun --check (strict checkJs)
 npm run lint             # bun lint
 npm run format           # bun fmt
-npm test                 # unit, hook, catalog & MCP tests (Node.js)
+npm test                 # unit, hook, settings, catalog & MCP tests (Node.js)
+```
+
+### Project layout
+
+```text
+bin/          CLI & zero-clone npx installer
+mcp/          Shipped MCP stdio server + prebuilt app.html
+scripts/      Runtime hook bridge & install scripts (install.ps1 / install.sh)
+skills/       Native Antigravity skills (/pet)
+src/main/     Electron main process, local HTTP/SSE bridge, tray, settings, demo
+src/renderer/ Per-window UIs (pet/, panel/, chat/) and shared/ helpers
+src/mcp-app/  Sidebar MCP App source bundled into mcp/app.html
+tools/        Dev-only build, check, validator & 2D Design Studio
+test/         Node-only unit & integration tests
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

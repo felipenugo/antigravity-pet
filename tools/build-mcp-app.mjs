@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
-const entry = path.join(root, 'mcp-app/src/panel.js');
+const entry = path.join(root, 'src/mcp-app/panel.js');
 const outHtml = path.join(root, 'mcp/app.html');
 
 const bundle = await Bun.build({
