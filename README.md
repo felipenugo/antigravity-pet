@@ -45,8 +45,8 @@ bash ./scripts/install.sh
 | --- | --- |
 | Show or hide the pet | `Alt+Shift+A` (configurable) |
 | Toggle from Antigravity | `/pet` or open **Antigravity Pet** in the sidebar |
-| Open panel / pat | Click the pet |
-| Focus Antigravity | Double-click the pet |
+| Focus Antigravity | Click the pet |
+| Quick actions (New chat, Gate, Panel) | Hover the pet |
 | Move | Drag anywhere on screen |
 | Quick menu | Right-click the pet or tray icon |
 

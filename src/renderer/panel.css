@@ -459,6 +459,25 @@ body {
 .clear-btn svg { width: 11px; height: 11px; }
 .clear-btn:hover { background: rgba(255, 255, 255, 0.08); }
 
+/* ---------- New Chat Banner ---------- */
+.new-chat-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  background: rgba(94, 156, 255, 0.13);
+  border: 1px solid rgba(94, 156, 255, 0.32);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #b7d3ff;
+}
+.new-chat-bar .clear-btn {
+  color: #b7d3ff;
+}
+
 /* ---------- Composer ---------- */
 .composer {
   flex-shrink: 0;
@@ -469,7 +488,11 @@ body {
   border-radius: 99px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.composer.new-chat-mode {
+  border-color: rgba(94, 156, 255, 0.58);
+  box-shadow: 0 0 0 2px rgba(94, 156, 255, 0.12);
 }
 .composer:focus-within {
   border-color: rgba(94, 156, 255, 0.55);

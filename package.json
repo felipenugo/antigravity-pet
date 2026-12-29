@@ -1,6 +1,6 @@
 {
   "name": "antigravity-pet",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Open-source floating pixel-art companion & native Antigravity plugin with live status, inline tool approvals, global shortcut, sidebar MCP App, and /pet command.",
   "type": "module",
   "main": "src/main/main.mjs",
