@@ -1,28 +1,32 @@
-# Antigravity Pet
+# Antigravity Pet v2
 
-> A **€0, open-source** floating desktop companion & native plugin for **Google Antigravity** — designed to sit right beside Codex's pet on your screen so you can minimize Antigravity, monitor live progress, approve/deny tool calls directly from your mascot, read final answers, and queue follow-up prompts.
+> A **€0, open-source** calm pixel-art floating desktop companion & native **Google Antigravity** plugin — designed to sit cleanly right beside Codex's pet (even at `y = 0` at the top of your screen!), toggle from anywhere with **`Alt+Shift+A`**, live inside Antigravity's sidebar and **`/pet`** command, approve/deny tools inline, read responses with safe Markdown, and queue follow-up prompts.
 
-![License](https://img.shields.io/badge/license-MIT-7ce8ff)
+![License](https://img.shields.io/badge/license-MIT-6be7ff)
 ![Cost](https://img.shields.io/badge/budget-%E2%82%AC0%20free-34d399)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-a78bfa)
+![Version](https://img.shields.io/badge/version-2.0.0-ffcb57)
 
 ---
 
-## Why Antigravity Pet?
+## What's New in v2.0.0
 
-| Feature | Codex Pet | Antigravity Pet |
-| :--- | :---: | :---: |
-| Floating always-on-top transparent mascot | Yes | **Yes** |
-| Dynamic click-through (never blocks your desktop) | Yes | **Yes** |
-| Live states (`idle`, `sleeping`, `thinking`, `working`, `approval`, `done`, `error`) | Yes | **Yes** |
-| Animated tool orbiters (terminal, edit, search, web, MCP) | — | **Yes** |
-| **Inline tool approval cards** (`Allow`, `Always`, `Deny` + note, `Open App`) | — | **Yes** (`Smart` / `All` Gate Mode) |
-| Final response preview + one-click Copy without un-minimizing | — | **Yes** |
-| Queue follow-up prompt right from the mascot (`Stop` hook continuation) | — | **Yes** |
-| Token counter + active model badge | — | **Yes** |
-| 3 switchable animated skins (**Astro-Neko**, **Lumi Orb**, **Pixel Ghosty**) | Custom | **3 built-in** |
-| Subtle Web Audio chimes + System Tray menu | — | **Yes** |
-| **Cost** | Subscription | **€0 / MIT** |
+- **Two-window architecture (zero ghost title bar, zero giant hitbox):**
+  - `petWin`: tight **`104×104`** frameless transparent window (`thickFrame: false`, `focusable: false`). Drag it all the way to **`y = 0`** right beside Codex's pet — never steals focus, never blocks your desktop, never flashes a Windows caption bar.
+  - `panelWin`: separate **`360×516`** frosted-glass popover that smartly opens **below** the pet near the top edge or **above** the pet near the bottom edge.
+- **Calm, studio-grade 32×32 pixel art:** Crisp 3× integer scaling (`96×96`), **completely calm while idle** (1px breathing frame every ~3.2s + rare natural blink), brief happy hop on `done`, amber wave on `approval`.
+  - 3 original built-in pets: **Astro-Neko** (`astro`), **Nova Fox** (`nova`), **Byte Owl** (`bit`).
+  - Automatic discovery of custom & **Codex v1/v2 spritesheets** (`~/.codex/pets/` and `~/.antigravity-pet/pets/`).
+- **Global Keyboard Shortcut (`Alt+Shift+A`):** Show/hide the floating pet from anywhere (configurable to `Ctrl+Alt+P`, `Alt+Shift+P`, or Off).
+- **Native Antigravity Sidebar, Side Pane & `/pet` Command:** Ships an official **MCP App** (`plugin/mcp/app.html`) bundled with `@modelcontextprotocol/ext-apps` + zero-dependency stdio MCP server (`plugin/mcp/server.mjs`) with both `global` (left sidebar) and `aux_pane` (side pane) entrypoints.
+- **Hardened local security model:**
+  - Bound strictly to `127.0.0.1:47821`.
+  - Protected by a per-user 256-bit Bearer token (`~/.antigravity-pet/token`).
+  - DNS-rebinding `Host` header validation and **no wildcard CORS** (`OPTIONS` returns `403`).
+  - Strict path-traversal validation on custom/Codex spritesheet serving.
+  - Safe mini-Markdown renderer (no raw HTML injection).
+  - Multi-session priority aggregation (`approval > working > thinking > error > done > idle > sleeping`).
+  - Explicit `{"decision":"allow"}` on `PreToolUse` passthrough & fail-open.
 
 ---
 
@@ -36,7 +40,7 @@ cd antigravity-pet
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -CreateShortcut
 ```
 
-Or install remotely once pushed to GitHub:
+Or remotely once pushed to GitHub:
 
 ```powershell
 iex "& { $(irm https://raw.githubusercontent.com/felipenugo/antigravity-pet/main/scripts/install.ps1) }"
@@ -52,81 +56,68 @@ bash ./scripts/install.sh
 
 ---
 
-## How It Works
+## Architecture
 
 ```mermaid
 flowchart LR
-    A["Antigravity Agent"] -->|Lifecycle Hooks JSON| B["hook-bridge.mjs<br/>(~/.gemini/config/plugins/antigravity-pet)"]
-    B -->|POST /api/hook| C["Local Bridge Server<br/>(127.0.0.1:47821)"]
-    C -->|SSE /api/events| D["Electron Floating Mascot<br/>(Astro-Neko / Lumi / Ghosty)"]
+    A["Antigravity Agent"] -->|Lifecycle Hooks| B["hook-bridge.mjs<br/>(zero-dep, token auth)"]
+    A <-->|MCP stdio / UI App| M["plugin/mcp/server.mjs<br/>(sidebar + /pet)"]
+    B -->|POST /api/hook| C["Bridge Server<br/>(127.0.0.1:47821)"]
+    M -->|Bearer token HTTP| C
+    C -->|SSE /api/events| P["petWin (104×104)<br/>Calm Pixel Sprite"]
+    C -->|SSE /api/events| D["panelWin (360×516)<br/>Frosted Control Panel"]
     D -->|Allow / Always / Deny / Queue| C
-    C -->|Strict protojson stdout| B
+    C -->|Explicit protojson| B
     B --> A
 ```
 
-1. **Native Antigravity plugin** (`plugin/` → `~/.gemini/config/plugins/antigravity-pet/`):
-   - Uses `hooks.json` at the plugin root for all 6 lifecycle events: `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, and `Stop`.
-   - Zero dependencies in `hook-bridge.mjs`.
-   - **Always fails open** (`{}`) within milliseconds if the desktop pet is closed — never breaks Antigravity.
-2. **Local Bridge Server** (`src/main/server.mjs`):
-   - Bound strictly to `127.0.0.1:47821` (configurable via `ANTIGRAVITY_PET_PORT`).
-   - Streams live updates over SSE to the floating overlay.
-   - Parses `transcript.jsonl` to surface the latest prompt, final assistant response, active model, and token totals.
-3. **Floating Overlay** (`src/main/main.mjs`, `src/renderer/`):
-   - Transparent, frameless, always-on-top window with dynamic mouse click-through so transparent areas never block Windows or Codex's pet.
-   - Remembers its last dragged position in `~/.antigravity-pet/config.json`.
+---
+
+## Everyday Controls
+
+| Action | How |
+| :--- | :--- |
+| Show / hide floating pet globally | **`Alt+Shift+A`** (or `Ctrl+Alt+P` / `Alt+Shift+P` / System Tray) |
+| Toggle inside Antigravity | Type **`/pet`** or open **Antigravity Pet** from the sidebar |
+| Open frosted panel / pat pet | Single-click the floating mascot |
+| Restore & focus Antigravity | Double-click the mascot (or click **`↗`**) |
+| Reposition anywhere (including `y = 0`) | Drag the mascot |
+| Quick menu (Gate, Pet, Shortcut, Mute, Demo, Quit) | Right-click the mascot or System Tray icon |
 
 ---
 
 ## Approval Gate Modes
 
-Toggle directly from the floating panel or the System Tray menu:
+- **`Auto` (default):** Observe only — `PreToolUse` always emits explicit `{"decision":"allow"}`.
+- **`Smart`:** Auto-allows read-only tools and asks inside the floating pet before mutating/command tools.
+- **`All`:** Gates every tool not marked **Always** for the current session.
 
-- **`Auto` (default):** Observe only — never blocks Antigravity tool calls.
-- **`Smart`:** Auto-allows read-only tools (`read_file`, `search_web`, `grep_search`, etc.) and asks inside the floating pet before mutating/command tools (`run_command`, `write_file`, `edit_file`, `call_mcp_tool`, etc.).
-- **`All`:** Gates every tool not marked **Always** (for the current session).
-
-> **Honest note about native Antigravity permissions:** `PreToolUse` hooks can approve/deny calls *before* execution, and return `{"decision":"allow"}` / `{"decision":"deny"}` / `{"decision":"ask"}`. Hard OS/sandbox host-execution refusals inside Antigravity itself remain fail-closed inside the main app; clicking **App ↗** on any approval card immediately restores and focuses the Antigravity window.
+*(Note: Hard OS/sandbox host-execution refusals inside Antigravity remain fail-closed inside the main app; clicking **App ↗** focuses Antigravity immediately).*
 
 ---
 
-## CLI Commands
+## Using Custom or Codex Pets
+
+Drop any Codex v1 (`8×9`, `192×208` px cells) or v2 (`8×11`) pet folder containing `pet.json` + `.png`/`.webp` spritesheet into:
+- `~/.codex/pets/` *(discovered automatically!)*
+- or `~/.antigravity-pet/pets/`
+
+They appear automatically in the skin picker, System Tray menu, and Antigravity sidebar.
+
+---
+
+## CLI & Development
 
 ```bash
 node bin/cli.mjs start [--demo] [--detached]   # Launch the floating mascot
-node bin/cli.mjs install                       # Install plugin to ~/.gemini/config/plugins/antigravity-pet
-node bin/cli.mjs uninstall                     # Remove plugin
-node bin/cli.mjs status                        # Check plugin and running pet daemon
-node bin/cli.mjs demo                          # Preview thinking -> editing -> approval -> done
-npm test                                       # Run unit & hook-bridge integration tests
+node bin/cli.mjs show | hide | toggle          # Control visibility
+node bin/cli.mjs install                       # Install plugin (hooks + MCP sidebar + /pet)
+node bin/cli.mjs status                        # Check plugin & running pet
+node bin/cli.mjs demo                          # Trigger demo sequence
+npm run build                                  # Bundle MCP App HTML & regenerate tray icon
+npm run check                                  # Syntax check all JS files
+npm test                                       # Run unit + hook-bridge + MCP integration tests
 ```
-
----
-
-## Skins
-
-Click the **`◈`** icon in the panel (or use the System Tray → **Pet Skin**) to cycle between:
-
-- **Astro-Neko** (`astroneko`): Zero-gravity space cat with glowing visor, blinking eyes, wagging tail, and orbiting Gemini stars.
-- **Lumi Orb** (`lumi`): Sleek floating star spirit with dual orbital rings.
-- **Pixel Ghosty** (`ghosty`): Pastel cyber-ghost wearing mini headphones.
-
----
-
-## Controls
-
-- **Single-click pet:** Pat + toggle the command & response panel.
-- **Double-click pet:** Restore & focus Antigravity immediately.
-- **Drag pet:** Reposition anywhere on screen (saved automatically).
-- **Right-click pet / System Tray:** Quick menu for Gate Mode, Skins, Mute, Demo, Reset Position, Hide/Show, Quit.
-
----
-
-## Development & Git Notes
-
-- Run tests: `npm test` (uses Node's built-in test runner, zero extra test deps).
-- Regenerate tray icon: `node scripts/gen-tray-icon.mjs`.
-- **Node 24+/26 & npm `allowScripts` note:** Newer npm versions may skip `electron`'s `postinstall` script. `scripts/install.ps1` automatically handles downloading and extracting the prebuilt Electron binary from the local cache if needed.
 
 ---
 
