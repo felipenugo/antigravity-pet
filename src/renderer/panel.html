@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' http://127.0.0.1:*; img-src 'self' data: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <title>Antigravity Pet Panel</title>
+    <link rel="stylesheet" href="./panel.css" />
+  </head>
+  <body>
+    <main id="panel">
+      <header class="header">
+        <div class="header-left">
+          <span id="status-dot" class="dot idle"></span>
+          <div class="titles">
+            <strong id="status-title">Ready</strong>
+            <span id="status-meta">Astro-Neko</span>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-demo" class="icon-btn" title="Run interactive demo">✦</button>
+          <button id="btn-mute" class="icon-btn" title="Mute / unmute chimes">♪</button>
+          <button id="btn-focus" class="icon-btn" title="Open Antigravity">↗</button>
+          <button id="btn-close" class="icon-btn" title="Close panel (Esc)">×</button>
+        </div>
+      </header>
+
+      <div id="session-tabs" class="session-tabs hidden"></div>
+
+      <!-- Pending Approval Card -->
+      <section id="approval-box" class="approval-box hidden"></section>
+
+      <!-- Queued follow-up banner -->
+      <div id="queued-bar" class="queued-bar hidden">
+        <span id="queued-text"></span>
+        <button id="btn-clear-queue" title="Cancel queued follow-up">×</button>
+      </div>
+
+      <!-- Latest Response / Prompt with safe mini-Markdown -->
+      <section id="response-card" class="card hidden">
+        <div class="card-head">
+          <span id="response-label" class="label">Latest Response</span>
+          <button id="btn-copy" class="text-btn">Copy</button>
+        </div>
+        <div id="response-body" class="md-body"></div>
+      </section>
+
+      <!-- Compact Tool Activity (collapsible) -->
+      <details id="activity-card" class="card hidden">
+        <summary class="card-head summary-head">
+          <span class="label">Activity</span>
+          <span id="activity-count" class="muted-small">0</span>
+        </summary>
+        <div id="activity-list" class="activity-list"></div>
+      </details>
+
+      <!-- Controls -->
+      <section class="controls">
+        <div class="control-row">
+          <span class="label">Gate</span>
+          <div id="gate-switch" class="segmented">
+            <button type="button" data-mode="auto">Auto</button>
+            <button type="button" data-mode="smart">Smart</button>
+            <button type="button" data-mode="all">All</button>
+          </div>
+        </div>
+        <div class="control-row">
+          <span class="label">Shortcut</span>
+          <select id="shortcut-select" class="select">
+            <option value="Alt+Shift+A">Alt+Shift+A</option>
+            <option value="Ctrl+Alt+P">Ctrl+Alt+P</option>
+            <option value="Alt+Shift+P">Alt+Shift+P</option>
+            <option value="">Off</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- Skin selector with crisp pixel-art thumbnails -->
+      <section class="skin-row" id="skin-row"></section>
+
+      <!-- Follow-up input -->
+      <form id="followup-form" class="followup">
+        <input id="followup-input" type="text" placeholder="Ask or queue a follow-up…" autocomplete="off" />
+        <button id="followup-btn" type="submit">Send</button>
+      </form>
+      <div id="toast" class="toast"></div>
+    </main>
+
+    <script src="./pixel-art.js"></script>
+    <script src="./panel.js"></script>
+  </body>
+</html>

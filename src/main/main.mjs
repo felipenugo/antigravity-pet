@@ -1,164 +1,248 @@
-import { app, BrowserWindow, Tray, Menu, screen, ipcMain, clipboard, nativeImage } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  Tray,
+  Menu,
+  screen,
+  ipcMain,
+  clipboard,
+  nativeImage,
+  globalShortcut,
+  Notification,
+} from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPetServer, DEFAULT_PORT } from './server.mjs';
+import { listPets, resolvePetSprite } from './pet-catalog.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
+import { getInstallInfoPath, writeJsonAtomic } from './paths.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WINDOW_WIDTH = 420;
-const WINDOW_HEIGHT = 560;
+const REPO_ROOT = path.resolve(__dirname, '../..');
 
-// Prevent multiple floating pets from fighting over port 47821.
+const PET_SIZE = 104;
+const PANEL_W = 360;
+const PANEL_H = 516;
+const GAP = 10;
+
+// Enforce single floating pet instance.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
   process.exit(0);
 }
 
-// Keep transparent overlay crisp and stable on Windows GPU drivers.
+// Keep transparent windows crisp on Windows GPU drivers.
 app.commandLine.appendSwitch('disable-gpu-sandbox');
 
-let mainWindow = null;
+let petWin = null;
+let panelWin = null;
 let tray = null;
 let petServer = null;
 let isQuitting = false;
 let currentPort = Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
+let registeredShortcut = '';
 
-function clampToWorkArea(x, y) {
+function clampPetPos(x, y) {
   const display = screen.getDisplayNearestPoint({ x, y }) || screen.getPrimaryDisplay();
-  const wa = display.workArea;
-  const maxX = wa.x + wa.width - WINDOW_WIDTH;
-  const maxY = wa.y + wa.height - WINDOW_HEIGHT;
+  const b = display.bounds; // Use full display bounds so the pet can sit at y = 0 right next to Codex!
   return {
-    x: Math.round(Math.max(wa.x - 40, Math.min(maxX + 12, x))),
-    y: Math.round(Math.max(wa.y, Math.min(maxY, y))),
+    x: Math.round(Math.max(b.x, Math.min(b.x + b.width - PET_SIZE, x))),
+    y: Math.round(Math.max(b.y, Math.min(b.y + b.height - PET_SIZE, y))),
   };
 }
 
-function getDefaultPosition() {
+function getDefaultPetPos() {
   const wa = screen.getPrimaryDisplay().workArea;
-  // Leave a little breathing room on the far right so it sits comfortably next to Codex's pet.
   return {
-    x: Math.round(wa.x + wa.width - WINDOW_WIDTH - 130),
-    y: Math.round(wa.y + wa.height - WINDOW_HEIGHT),
+    x: Math.round(wa.x + wa.width - PET_SIZE - 140),
+    y: Math.round(wa.y + wa.height - PET_SIZE - 18),
   };
 }
 
-function sendAction(action) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('pet:action', action);
+function positionPanelNextToPet() {
+  if (!petWin || petWin.isDestroyed() || !panelWin || panelWin.isDestroyed()) return;
+  const [px, py] = petWin.getPosition();
+  const display = screen.getDisplayNearestPoint({ x: px + PET_SIZE / 2, y: py + PET_SIZE / 2 }) || screen.getPrimaryDisplay();
+  const wa = display.workArea;
+
+  // Prefer horizontal right-alignment with the pet.
+  let x = px + PET_SIZE - PANEL_W;
+  x = Math.max(wa.x + 8, Math.min(wa.x + wa.width - PANEL_W - 8, x));
+
+  // Smart vertical placement: open BELOW when near the top of the screen, ABOVE when near the bottom.
+  const spaceBelow = wa.y + wa.height - (py + PET_SIZE + GAP);
+  const spaceAbove = py - GAP - wa.y;
+  let y;
+  if (spaceAbove >= PANEL_H || spaceAbove >= spaceBelow) {
+    y = py - PANEL_H - GAP;
+  } else {
+    y = py + PET_SIZE + GAP;
+  }
+  y = Math.max(wa.y + 8, Math.min(wa.y + wa.height - PANEL_H - 8, y));
+  panelWin.setPosition(Math.round(x), Math.round(y), false);
+}
+
+function showPet() {
+  if (!petWin || petWin.isDestroyed()) return;
+  petWin.showInactive();
+  petWin.setAlwaysOnTop(true, 'screen-saver');
+  refreshTray();
+}
+
+function hidePet() {
+  if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
+  if (petWin && !petWin.isDestroyed()) petWin.hide();
+  refreshTray();
+}
+
+function togglePet() {
+  if (!petWin || petWin.isDestroyed()) return { ok: false };
+  if (petWin.isVisible()) {
+    hidePet();
+    return { ok: true, visible: false };
+  }
+  showPet();
+  return { ok: true, visible: true };
+}
+
+function showPanel() {
+  if (!panelWin || panelWin.isDestroyed()) return;
+  showPet();
+  positionPanelNextToPet();
+  panelWin.show();
+  panelWin.focus();
+  petServer?.getPublicState?.().sessions?.forEach((s) => {
+    if (!s.acknowledged && (s.status === 'done' || s.status === 'error')) {
+      // Leave user explicit ack to UI interactions
+    }
+  });
+}
+
+function hidePanel() {
+  if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
+}
+
+function togglePanel() {
+  if (!panelWin || panelWin.isDestroyed()) return;
+  if (panelWin.isVisible()) hidePanel();
+  else showPanel();
+}
+
+function syncShortcut(shortcut) {
+  if (registeredShortcut) {
+    try {
+      globalShortcut.unregister(registeredShortcut);
+    } catch {
+      // ignore
+    }
+    registeredShortcut = '';
+  }
+  if (!shortcut) return;
+  try {
+    const ok = globalShortcut.register(shortcut, () => togglePet());
+    if (ok) registeredShortcut = shortcut;
+  } catch {
+    // invalid accelerator ignored safely
   }
 }
 
-function buildContextMenu() {
-  const cfg = petServer ? petServer.getConfig() : { gateMode: 'auto', skin: 'astroneko', muted: false };
-  const visible = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible();
+function syncLoginItem(enabled) {
+  try {
+    if (process.platform === 'win32' || process.platform === 'darwin') {
+      app.setLoginItemSettings({
+        openAtLogin: Boolean(enabled),
+        path: process.execPath,
+        args: [REPO_ROOT],
+      });
+    }
+  } catch {
+    // ignore in restricted environments
+  }
+}
+
+function buildTrayMenu() {
+  const s = petServer ? petServer.getSettings() : { gateMode: 'auto', petId: 'astro', muted: false, shortcut: 'Alt+Shift+A' };
+  const visible = petWin && !petWin.isDestroyed() && petWin.isVisible();
+  const pets = listPets();
 
   return Menu.buildFromTemplate([
     {
       label: visible ? 'Hide Pet' : 'Show Pet',
-      click: () => {
-        if (!mainWindow || mainWindow.isDestroyed()) return;
-        if (mainWindow.isVisible()) {
-          mainWindow.hide();
-        } else {
-          mainWindow.show();
-          mainWindow.setAlwaysOnTop(true, 'screen-saver');
-        }
-        refreshTrayMenu();
-      },
+      accelerator: s.shortcut || undefined,
+      click: () => togglePet(),
     },
     {
-      label: 'Toggle Panel',
-      click: () => {
-        if (!mainWindow || mainWindow.isDestroyed()) return;
-        if (!mainWindow.isVisible()) mainWindow.show();
-        sendAction({ type: 'toggle-popover' });
-      },
+      label: 'Open Control Panel',
+      click: () => showPanel(),
     },
     { type: 'separator' },
     {
-      label: 'Approval Gate Mode',
+      label: 'Approval Gate',
       submenu: [
         {
           label: 'Auto (Observe only)',
           type: 'radio',
-          checked: cfg.gateMode === 'auto',
+          checked: s.gateMode === 'auto',
           click: () => petServer?.updateSettings({ gateMode: 'auto' }),
         },
         {
-          label: 'Smart Gate (Commands & Edits)',
+          label: 'Smart (Commands & Edits)',
           type: 'radio',
-          checked: cfg.gateMode === 'smart',
+          checked: s.gateMode === 'smart',
           click: () => petServer?.updateSettings({ gateMode: 'smart' }),
         },
         {
-          label: 'Gate All Tools',
+          label: 'All Tools',
           type: 'radio',
-          checked: cfg.gateMode === 'all',
+          checked: s.gateMode === 'all',
           click: () => petServer?.updateSettings({ gateMode: 'all' }),
         },
       ],
     },
     {
-      label: 'Pet Skin',
-      submenu: [
-        {
-          label: 'Astro-Neko (Space Cat)',
-          type: 'radio',
-          checked: cfg.skin === 'astroneko',
-          click: () => petServer?.updateSettings({ skin: 'astroneko' }),
-        },
-        {
-          label: 'Lumi Orb (Star Spirit)',
-          type: 'radio',
-          checked: cfg.skin === 'lumi',
-          click: () => petServer?.updateSettings({ skin: 'lumi' }),
-        },
-        {
-          label: 'Pixel Ghosty (Cyber Ghost)',
-          type: 'radio',
-          checked: cfg.skin === 'ghosty',
-          click: () => petServer?.updateSettings({ skin: 'ghosty' }),
-        },
-      ],
+      label: 'Pet',
+      submenu: pets.map((p) => ({
+        label: p.name,
+        type: 'radio',
+        checked: s.petId === p.id,
+        click: () => petServer?.updateSettings({ petId: p.id }),
+      })),
     },
     {
-      label: cfg.muted ? 'Unmute Chimes' : 'Mute Chimes',
+      label: s.muted ? 'Unmute Chimes' : 'Mute Chimes',
       type: 'checkbox',
-      checked: cfg.muted,
-      click: () => petServer?.updateSettings({ muted: !cfg.muted }),
+      checked: s.muted,
+      click: () => petServer?.updateSettings({ muted: !s.muted }),
     },
     { type: 'separator' },
     {
-      label: 'Run Interactive Demo',
+      label: 'Run Demo',
       click: () => {
-        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-          mainWindow.show();
-        }
-        petServer?.startDemoSequence();
-        sendAction({ type: 'open-popover' });
+        showPanel();
+        petServer?.startDemo();
       },
     },
     {
       label: 'Focus Antigravity',
-      click: () => {
-        focusAntigravityWindow().catch(() => {});
-      },
+      click: () => focusAntigravityWindow().catch(() => {}),
     },
     {
       label: 'Reset Position',
       click: () => {
-        if (!mainWindow || mainWindow.isDestroyed()) return;
-        const pos = getDefaultPosition();
-        mainWindow.setPosition(pos.x, pos.y);
-        petServer?.updateSettings({ windowPos: pos });
+        if (!petWin || petWin.isDestroyed()) return;
+        const pos = getDefaultPetPos();
+        petWin.setPosition(pos.x, pos.y);
+        petServer?.updateSettings({ anchor: { x: pos.x + PET_SIZE, y: pos.y + PET_SIZE } });
+        if (panelWin?.isVisible()) positionPanelNextToPet();
       },
     },
     { type: 'separator' },
     {
       label: 'Quit Antigravity Pet',
       click: () => {
+        petServer?.updateSettings({ lastQuitAt: Date.now() });
         isQuitting = true;
         app.quit();
       },
@@ -166,22 +250,27 @@ function buildContextMenu() {
   ]);
 }
 
-function refreshTrayMenu() {
+function refreshTray() {
   if (!tray || tray.isDestroyed()) return;
-  tray.setContextMenu(buildContextMenu());
+  tray.setContextMenu(buildTrayMenu());
 }
 
-function createWindow() {
-  const saved = petServer.getConfig().windowPos;
-  const startPos = saved ? clampToWorkArea(saved.x, saved.y) : getDefaultPosition();
+function createWindows() {
+  const s = petServer.getSettings();
+  const initialPos = s.anchor
+    ? clampPetPos(s.anchor.x - PET_SIZE, s.anchor.y - PET_SIZE)
+    : getDefaultPetPos();
 
-  mainWindow = new BrowserWindow({
-    width: WINDOW_WIDTH,
-    height: WINDOW_HEIGHT,
-    x: startPos.x,
-    y: startPos.y,
+  // Tight 104x104 pet window: zero giant hitbox, zero Windows ghost caption bar, drags all the way to y = 0!
+  petWin = new BrowserWindow({
+    width: PET_SIZE,
+    height: PET_SIZE,
+    x: initialPos.x,
+    y: initialPos.y,
     transparent: true,
     frame: false,
+    thickFrame: false,
+    focusable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,
@@ -197,18 +286,52 @@ function createWindow() {
       sandbox: false,
     },
   });
+  petWin.setAlwaysOnTop(true, 'screen-saver');
+  petWin.loadFile(path.resolve(__dirname, '../renderer/pet.html'));
 
-  mainWindow.setAlwaysOnTop(true, 'screen-saver');
-  mainWindow.setIgnoreMouseEvents(true, { forward: true });
+  // Separate frosted-glass panel window that opens cleanly above or below the pet.
+  panelWin = new BrowserWindow({
+    width: PANEL_W,
+    height: PANEL_H,
+    show: false,
+    transparent: true,
+    frame: false,
+    thickFrame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  panelWin.setAlwaysOnTop(true, 'screen-saver');
+  panelWin.loadFile(path.resolve(__dirname, '../renderer/panel.html'));
 
-  const indexPath = path.resolve(__dirname, '../renderer/index.html');
-  mainWindow.loadFile(indexPath, { query: { port: String(currentPort) } });
+  panelWin.on('blur', () => {
+    const pending = petServer?.getPublicState()?.pendingApprovals?.length || 0;
+    if (pending === 0 && !panelWin.isDestroyed()) {
+      panelWin.hide();
+    }
+  });
 
-  mainWindow.on('close', (event) => {
+  petWin.on('close', (e) => {
     if (!isQuitting) {
-      event.preventDefault();
-      mainWindow.hide();
-      refreshTrayMenu();
+      e.preventDefault();
+      hidePet();
+    }
+  });
+  panelWin.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      panelWin.hide();
     }
   });
 }
@@ -217,90 +340,147 @@ function createTray() {
   const iconPath = path.resolve(__dirname, '../../assets/tray-icon.png');
   const icon = nativeImage.createFromPath(iconPath);
   tray = new Tray(icon);
-  tray.setToolTip('Antigravity Pet');
-  tray.setContextMenu(buildContextMenu());
+  tray.setToolTip('Antigravity Pet (Alt+Shift+A)');
+  refreshTray();
   tray.on('click', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (!mainWindow.isVisible()) {
-      mainWindow.show();
-      mainWindow.setAlwaysOnTop(true, 'screen-saver');
-    } else {
-      sendAction({ type: 'toggle-popover' });
-    }
-    refreshTrayMenu();
+    if (!petWin?.isVisible()) showPet();
+    else togglePanel();
   });
 }
 
 function registerIpc() {
-  ipcMain.on('pet:set-ignore-mouse', (_event, ignore) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
+  ipcMain.handle('pet:bootstrap', () => ({
+    port: currentPort,
+    token: petServer?.token || '',
+  }));
+
+  ipcMain.on('pet:drag-move', (_event, delta) => {
+    if (!petWin || petWin.isDestroyed()) return;
+    const [cx, cy] = petWin.getPosition();
+    const next = clampPetPos(cx + (delta?.dx || 0), cy + (delta?.dy || 0));
+    petWin.setPosition(next.x, next.y, false);
+    if (panelWin?.isVisible()) positionPanelNextToPet();
   });
 
-  ipcMain.on('pet:move-by', (_event, delta) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const [cx, cy] = mainWindow.getPosition();
-    const next = clampToWorkArea(cx + (delta?.dx || 0), cy + (delta?.dy || 0));
-    mainWindow.setPosition(next.x, next.y, false);
+  ipcMain.on('pet:drag-end', () => {
+    if (!petWin || petWin.isDestroyed()) return;
+    const [x, y] = petWin.getPosition();
+    petServer?.updateSettings({ anchor: { x: x + PET_SIZE, y: y + PET_SIZE } });
   });
 
-  ipcMain.on('pet:save-position', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const [x, y] = mainWindow.getPosition();
-    petServer?.updateSettings({ windowPos: { x, y } });
-  });
+  ipcMain.on('pet:toggle-panel', () => togglePanel());
+  ipcMain.on('pet:close-panel', () => hidePanel());
+  ipcMain.on('pet:hide-pet', () => hidePet());
 
-  ipcMain.handle('pet:get-window-pos', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return { x: 0, y: 0 };
-    const [x, y] = mainWindow.getPosition();
-    return { x, y };
-  });
-
-  ipcMain.handle('pet:focus-antigravity', async () => {
-    return focusAntigravityWindow();
-  });
-
-  ipcMain.handle('pet:copy-text', (_event, text) => {
+  ipcMain.handle('pet:focus-antigravity', async () => focusAntigravityWindow());
+  ipcMain.handle('pet:copy-text', (_e, text) => {
     clipboard.writeText(String(text || ''));
     return true;
   });
 
   ipcMain.on('pet:show-context-menu', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    buildContextMenu().popup({ window: mainWindow });
-  });
-
-  ipcMain.on('pet:hide-window', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.hide();
-    refreshTrayMenu();
+    if (!petWin || petWin.isDestroyed()) return;
+    buildTrayMenu().popup({ window: petWin });
   });
 }
 
-app.on('second-instance', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.show();
-    mainWindow.setAlwaysOnTop(true, 'screen-saver');
-    sendAction({ type: 'open-popover' });
+async function handleCommand(cmd) {
+  if (cmd?.type === 'window') {
+    if (cmd.action === 'show') {
+      showPet();
+      return { ok: true, visible: true };
+    }
+    if (cmd.action === 'hide') {
+      hidePet();
+      return { ok: true, visible: false };
+    }
+    return togglePet();
   }
+  if (cmd?.type === 'snapshot') {
+    const targetDir = cmd.path ? path.dirname(cmd.path) : path.join(REPO_ROOT, '.snapshots');
+    fs.mkdirSync(targetDir, { recursive: true });
+    const petImg = petWin && !petWin.isDestroyed() ? await petWin.webContents.capturePage() : null;
+    const panelImg = panelWin && !panelWin.isDestroyed() && panelWin.isVisible() ? await panelWin.webContents.capturePage() : null;
+    const saved = {};
+    if (petImg) {
+      const p = cmd.path || path.join(targetDir, 'pet.png');
+      fs.writeFileSync(p, petImg.toPNG());
+      saved.pet = p;
+    }
+    if (panelImg) {
+      const p = path.join(targetDir, 'panel.png');
+      fs.writeFileSync(p, panelImg.toPNG());
+      saved.panel = p;
+    }
+    return { ok: true, saved, bounds: petWin?.getBounds() };
+  }
+  return { ok: false, error: 'unknown_command' };
+}
+
+function handleNotify(evt) {
+  const s = petServer?.getSettings();
+  if (evt?.type === 'approval') {
+    showPanel();
+  }
+  if (s?.notifications && !petWin?.isVisible() && Notification.isSupported()) {
+    try {
+      const n = new Notification({
+        title: evt.type === 'approval' ? 'Antigravity needs approval' : evt.type === 'error' ? 'Antigravity error' : 'Antigravity finished',
+        body: evt.text || evt.title || '',
+      });
+      n.on('click', () => showPanel());
+      n.show();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+app.on('second-instance', () => {
+  showPet();
+  showPanel();
 });
 
 app.whenReady().then(async () => {
+  // Record install paths so hooks and MCP server can relaunch the pet cleanly.
+  writeJsonAtomic(getInstallInfoPath(), {
+    electronPath: process.execPath,
+    appPath: REPO_ROOT,
+    updatedAt: Date.now(),
+  });
+
   petServer = createPetServer({
     port: currentPort,
-    onConfigChange: () => refreshTrayMenu(),
+    getPets: () => listPets(),
+    getPetSprite: (petId) => resolvePetSprite(petId),
+    onCommand: handleCommand,
+    onNotify: handleNotify,
+    onSettingsChange: (s) => {
+      syncShortcut(s.shortcut);
+      syncLoginItem(s.launchAtLogin);
+      refreshTray();
+    },
   });
   currentPort = await petServer.start();
+
   registerIpc();
-  createWindow();
+  createWindows();
   createTray();
+
+  const s = petServer.getSettings();
+  syncShortcut(s.shortcut);
+  syncLoginItem(s.launchAtLogin);
 
   if (process.argv.includes('--demo')) {
     setTimeout(() => {
-      petServer?.startDemoSequence();
-      sendAction({ type: 'open-popover' });
-    }, 600);
+      showPanel();
+      petServer?.startDemo();
+    }, 500);
   }
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
 });
 
 app.on('before-quit', async () => {
