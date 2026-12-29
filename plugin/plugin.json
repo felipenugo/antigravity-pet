@@ -1,7 +1,7 @@
 {
   "name": "antigravity-pet",
   "displayName": "Antigravity Pet",
-  "version": "2.0.3",
+  "version": "2.1.0",
   "description": "Calm pixel-art floating desktop mascot with global shortcut, Antigravity sidebar panel, /pet command, Codex spritesheet support, and inline tool approvals.",
   "logo": "assets/logo.svg",
   "author": {
