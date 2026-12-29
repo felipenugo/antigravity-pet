@@ -26,11 +26,13 @@ agy plugin install https://github.com/felipenugo/antigravity-pet
 <summary>Other install options</summary>
 
 **Windows (PowerShell):**
+
 ```powershell
 iex "& { $(irm https://raw.githubusercontent.com/felipenugo/antigravity-pet/main/scripts/install.ps1) }"
 ```
 
 **macOS / Linux:**
+
 ```bash
 git clone https://github.com/felipenugo/antigravity-pet.git
 cd antigravity-pet
@@ -41,18 +43,18 @@ bash ./scripts/install.sh
 
 ## Usage
 
-| Action | Shortcut / Gesture |
-| --- | --- |
-| Show or hide the pet | `Alt+Shift+A` (configurable) |
-| Toggle from Antigravity | `/pet` or open **Antigravity Pet** in the sidebar |
-| Focus Antigravity | Click the pet |
-| Quick actions (Comic chat, Mute, Panel) | Hover the pet |
-| Move | Drag anywhere on screen |
-| Quick menu | Right-click the pet or tray icon |
+| Action                                  | Shortcut / Gesture                                |
+| --------------------------------------- | ------------------------------------------------- |
+| Show or hide the pet                    | `Alt+Shift+A` (configurable)                      |
+| Toggle from Antigravity                 | `/pet` or open **Antigravity Pet** in the sidebar |
+| Focus Antigravity                       | Click the pet                                     |
+| Quick actions (Comic chat, Mute, Panel) | Hover the pet                                     |
+| Move                                    | Drag anywhere on screen                           |
+| Quick menu                              | Right-click the pet or tray icon                  |
 
 ### Approval gates
 
-- **`Auto`** *(default)* — observe only, never blocks tool calls.
+- **`Auto`** _(default)_ — observe only, never blocks tool calls.
 - **`Smart`** — lets read-only tools run and asks on the pet for commands and file edits.
 - **`All`** — asks for every tool until allowed for the session.
 
@@ -81,9 +83,12 @@ npm run studio
 ## Development
 
 ```bash
-npm run build   # bundle MCP App & generate tray icon
-npm run check   # syntax-check all JS files
-npm test        # unit, hook, catalog & MCP tests
+npm run build      # bundle MCP App & generate tray icon
+npm run check      # syntax check, TypeScript checkJs, and Biome lint/format
+npm run typecheck  # tsc --noEmit (strict checkJs)
+npm run lint       # Biome check
+npm run format     # Biome format --write
+npm test           # unit, hook, catalog & MCP tests
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

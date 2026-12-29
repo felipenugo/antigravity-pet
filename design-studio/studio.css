@@ -21,7 +21,7 @@
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   min-height: 100vh;
   padding: 22px;
 }
@@ -135,9 +135,9 @@ h1 {
 }
 
 .stage.bg-dark {
-  background: radial-gradient(circle at 28% 35%, rgba(66, 133, 244, 0.12), transparent 52%),
-    radial-gradient(circle at 72% 65%, rgba(139, 92, 246, 0.11), transparent 52%),
-    #0e1017;
+  background:
+    radial-gradient(circle at 28% 35%, rgba(66, 133, 244, 0.12), transparent 52%),
+    radial-gradient(circle at 72% 65%, rgba(139, 92, 246, 0.11), transparent 52%), #0e1017;
 }
 
 .stage.bg-codex {
@@ -157,12 +157,14 @@ h1 {
 .stage.bg-checker {
   background-color: #1a1d28;
   background-image:
-    linear-gradient(45deg, #252938 25%, transparent 25%),
-    linear-gradient(-45deg, #252938 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #252938 75%),
-    linear-gradient(-45deg, transparent 75%, #252938 75%);
+    linear-gradient(45deg, #252938 25%, transparent 25%), linear-gradient(-45deg, #252938 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #252938 75%), linear-gradient(-45deg, transparent 75%, #252938 75%);
   background-size: 20px 20px;
-  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0;
 }
 
 .single-view {
@@ -184,7 +186,6 @@ h1 {
 
 canvas {
   image-rendering: pixelated;
-  image-rendering: crisp-edges;
 }
 
 /* Codex companion mock silhouette (shown only on "Junto a Codex" backdrop) */
@@ -218,8 +219,12 @@ canvas {
   border-radius: 3px;
   background: #9ec5ff;
 }
-.codex-silhouette .c-eye.l { left: 22px; }
-.codex-silhouette .c-eye.r { right: 22px; }
+.codex-silhouette .c-eye.l {
+  left: 22px;
+}
+.codex-silhouette .c-eye.r {
+  right: 22px;
+}
 .codex-silhouette .c-badge {
   position: absolute;
   bottom: 12px;

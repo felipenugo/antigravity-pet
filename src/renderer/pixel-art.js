@@ -149,43 +149,57 @@ function isHoverPose(pose) {
   return pose === 'hover1' || pose === 'hover2';
 }
 
+function isDragPose(pose) {
+  return pose === 'drag1' || pose === 'drag2';
+}
+
 function buildAstro(pose) {
   const g = createGrid();
   const working = isWorkPose(pose);
   const thinking = isThinkPose(pose);
   const errored = isErrorPose(pose);
   const hovering = isHoverPose(pose);
+  const dragging = isDragPose(pose);
   const bodyY =
-    pose === 'idleBreathe' || pose === 'sleep' || pose === 'work2' || pose === 'work4'
-      ? 1
-      : pose === 'done' || pose === 'hover1'
+    pose === 'drag1'
+      ? -2
+      : pose === 'drag2'
         ? -1
-        : 0;
+        : pose === 'idleBreathe' || pose === 'sleep' || pose === 'work2' || pose === 'work4'
+          ? 1
+          : pose === 'done' || pose === 'hover1'
+            ? -1
+            : 0;
   const headY =
-    pose === 'idleBreathe'
-      ? 1
-      : pose === 'sleep'
-        ? 2
-        : pose === 'done' || pose === 'hover1'
-          ? -1
-          : pose === 'work2' || pose === 'work4'
-            ? 1
-            : pose === 'error2'
-              ? 1
-              : 0;
+    pose === 'drag1'
+      ? -2
+      : pose === 'drag2'
+        ? -1
+        : pose === 'idleBreathe'
+          ? 1
+          : pose === 'sleep'
+            ? 2
+            : pose === 'done' || pose === 'hover1'
+              ? -1
+              : pose === 'work2' || pose === 'work4'
+                ? 1
+                : pose === 'error2'
+                  ? 1
+                  : 0;
   const waveUp = pose === 'approval1' || hovering;
 
   // Tail (gentle curl; perks attentively while working/done/hovering)
-  const tailShift = pose === 'work2' || pose === 'work4' || pose === 'done' || pose === 'hover1' ? -1 : 0;
+  const tailShift =
+    pose === 'work2' || pose === 'work4' || pose === 'done' || pose === 'hover1' || pose === 'drag1' ? -1 : 0;
   rect(g, 22, 23 + bodyY + tailShift, 4, 2, 'W');
   rect(g, 25, 20 + bodyY + tailShift, 2, 4, 'W');
   px(g, 25, 19 + bodyY + tailShift, 'C');
   px(g, 26, 23 + bodyY + tailShift, 'S');
 
-  // Mini backpack
+  // Mini backpack (jetpack lights glow when dragged!)
   rect(g, 6, 19 + bodyY, 3, 6, 'G');
-  px(g, 6, 20 + bodyY, working ? 'Y' : 'C');
-  px(g, 6, 22 + bodyY, working ? 'C' : 'A');
+  px(g, 6, 20 + bodyY, working || dragging ? 'Y' : 'C');
+  px(g, 6, 22 + bodyY, working || dragging ? 'C' : 'A');
 
   // Rounded space suit body
   ellipse(g, 16, 23.5 + bodyY, 6.2, 4.4, 'W');
@@ -196,18 +210,20 @@ function buildAstro(pose) {
   px(g, 16, 20 + bodyY, 'Y');
   px(g, 16, 21 + bodyY, 'A');
 
-  // Little feet
-  rect(g, 11, 27 + bodyY, 4, 2, 'S');
-  rect(g, 17, 27 + bodyY, 4, 2, 'S');
-  rect(g, 11, 27 + bodyY, 3, 1, 'W');
-  rect(g, 17, 27 + bodyY, 3, 1, 'W');
+  // Little feet (kick playfully in zero-G when dragging)
+  const kick = dragging ? (pose === 'drag1' ? 1 : -1) : 0;
+  rect(g, 11, 27 + bodyY + (kick > 0 ? 1 : 0), 4, 2, 'S');
+  rect(g, 17, 27 + bodyY + (kick < 0 ? 1 : 0), 4, 2, 'S');
+  rect(g, 11, 27 + bodyY + (kick > 0 ? 1 : 0), 3, 1, 'W');
+  rect(g, 17, 27 + bodyY + (kick < 0 ? 1 : 0), 3, 1, 'W');
 
-  // Paws (alternating typing paws when working, both up when done!)
-  if (pose === 'done') {
-    rect(g, 7, 16 + bodyY, 2, 5, 'W');
-    px(g, 7, 16 + bodyY, 'P');
-    rect(g, 23, 16 + bodyY, 2, 5, 'W');
-    px(g, 24, 16 + bodyY, 'P');
+  // Paws (outstretched in zero-G when dragging, alternating typing when working, both up when done!)
+  if (pose === 'done' || dragging) {
+    const py = dragging ? (pose === 'drag1' ? 17 : 19) : 16;
+    rect(g, 7, py + bodyY, 2, 5, 'W');
+    px(g, 7, py + bodyY, 'P');
+    rect(g, 23, py + bodyY, 2, 5, 'W');
+    px(g, 24, py + bodyY, 'P');
   } else if (working) {
     const leftTap = pose === 'work1' || pose === 'work3';
     rect(g, 10, (leftTap ? 23 : 21) + bodyY, 2, 3, 'W');
@@ -246,26 +262,29 @@ function buildAstro(pose) {
 
   // Eyes inside visor
   const ey = (thinking ? 12 : 13) + headY;
-  const shift =
-    thinking
-      ? 1
-      : pose === 'work1'
-        ? -1
-        : pose === 'work3'
-          ? 1
-          : 0;
+  const shift = thinking ? 1 : pose === 'work1' ? -1 : pose === 'work3' ? 1 : 0;
   if (pose === 'blink' || pose === 'sleep') {
     rect(g, 11, ey + 1, 3, 1, 'C');
     rect(g, 18, ey + 1, 3, 1, 'A');
   } else if (pose === 'done' || pose === 'hover1') {
     // Happy ^ ^
-    px(g, 11, ey + 1, 'C'); px(g, 12, ey, 'C'); px(g, 13, ey + 1, 'C');
-    px(g, 18, ey + 1, 'A'); px(g, 19, ey, 'A'); px(g, 20, ey + 1, 'A');
+    px(g, 11, ey + 1, 'C');
+    px(g, 12, ey, 'C');
+    px(g, 13, ey + 1, 'C');
+    px(g, 18, ey + 1, 'A');
+    px(g, 19, ey, 'A');
+    px(g, 20, ey + 1, 'A');
   } else if (errored) {
-    px(g, 11, ey, 'R'); px(g, 13, ey, 'R'); px(g, 12, ey + 1, 'R');
-    px(g, 11, ey + 2, 'R'); px(g, 13, ey + 2, 'R');
-    px(g, 18, ey, 'R'); px(g, 20, ey, 'R'); px(g, 19, ey + 1, 'R');
-    px(g, 18, ey + 2, 'R'); px(g, 20, ey + 2, 'R');
+    px(g, 11, ey, 'R');
+    px(g, 13, ey, 'R');
+    px(g, 12, ey + 1, 'R');
+    px(g, 11, ey + 2, 'R');
+    px(g, 13, ey + 2, 'R');
+    px(g, 18, ey, 'R');
+    px(g, 20, ey, 'R');
+    px(g, 19, ey + 1, 'R');
+    px(g, 18, ey + 2, 'R');
+    px(g, 20, ey + 2, 'R');
   } else if (working) {
     // Focused scanning eyes while typing
     rect(g, 11 + shift, ey, 3, 2, 'C');
@@ -301,28 +320,42 @@ function buildNova(pose) {
   const thinking = isThinkPose(pose);
   const errored = isErrorPose(pose);
   const hovering = isHoverPose(pose);
+  const dragging = isDragPose(pose);
   const bodyY =
-    pose === 'idleBreathe' || pose === 'sleep' || pose === 'work2' || pose === 'work4'
-      ? 1
-      : pose === 'done' || pose === 'hover1'
+    pose === 'drag1'
+      ? -2
+      : pose === 'drag2'
         ? -1
-        : 0;
+        : pose === 'idleBreathe' || pose === 'sleep' || pose === 'work2' || pose === 'work4'
+          ? 1
+          : pose === 'done' || pose === 'hover1'
+            ? -1
+            : 0;
   const headY =
-    pose === 'idleBreathe'
-      ? 1
-      : pose === 'sleep'
-        ? 2
-        : pose === 'done' || pose === 'hover1'
-          ? -1
-          : pose === 'work2' || pose === 'work4'
-            ? 1
-            : pose === 'error2'
-              ? 1
-              : 0;
+    pose === 'drag1'
+      ? -2
+      : pose === 'drag2'
+        ? -1
+        : pose === 'idleBreathe'
+          ? 1
+          : pose === 'sleep'
+            ? 2
+            : pose === 'done' || pose === 'hover1'
+              ? -1
+              : pose === 'work2' || pose === 'work4'
+                ? 1
+                : pose === 'error2'
+                  ? 1
+                  : 0;
   const waveUp = pose === 'approval1' || hovering;
 
-  // Fluffy fox tail behind right side
-  const tailShift = pose === 'work2' || pose === 'work4' || pose === 'done' || pose === 'hover1' ? -1 : 0;
+  // Fluffy fox tail behind right side (streams up/down when airborne)
+  const tailShift =
+    pose === 'work2' || pose === 'work4' || pose === 'done' || pose === 'hover1' || pose === 'drag1'
+      ? -1
+      : dragging
+        ? 1
+        : 0;
   ellipse(g, 24.5, 22.5 + bodyY + tailShift, 4.2, 3.6, 'F');
   ellipse(g, 26, 20.5 + bodyY + tailShift, 2.3, 2.2, 'W');
   px(g, 23, 24 + bodyY + tailShift, 'f');
@@ -330,22 +363,29 @@ function buildNova(pose) {
   // Body
   ellipse(g, 15.5, 23.5 + bodyY, 5.8, 4.4, 'F');
   ellipse(g, 15.5, 24.5 + bodyY, 3.4, 2.9, 'W');
-  rect(g, 11, 27 + bodyY, 3, 2, 'f');
-  rect(g, 17, 27 + bodyY, 3, 2, 'f');
+  const kick = dragging ? (pose === 'drag1' ? 1 : -1) : 0;
+  rect(g, 11, 27 + bodyY + (kick > 0 ? 1 : 0), 3, 2, 'f');
+  rect(g, 17, 27 + bodyY + (kick < 0 ? 1 : 0), 3, 2, 'f');
 
-  // Starry indigo scarf
+  // Starry indigo scarf (flutters when gliding!)
   rect(g, 10, 19 + bodyY, 11, 3, 'N');
   rect(g, 11, 20 + bodyY, 9, 1, 'n');
   px(g, 14, 20 + bodyY, 'Y');
-  rect(g, 18, 22 + bodyY, 2, 3, 'N');
-  px(g, 19, 23 + bodyY, 'Y');
+  if (dragging) {
+    rect(g, pose === 'drag1' ? 21 : 20, pose === 'drag1' ? 19 + bodyY : 22 + bodyY, 3, 2, 'N');
+    px(g, pose === 'drag1' ? 23 : 22, pose === 'drag1' ? 19 + bodyY : 23 + bodyY, 'Y');
+  } else {
+    rect(g, 18, 22 + bodyY, 2, 3, 'N');
+    px(g, 19, 23 + bodyY, 'Y');
+  }
 
   // Paws
-  if (pose === 'done') {
-    rect(g, 7, 17 + bodyY, 3, 4, 'W');
-    px(g, 8, 17 + bodyY, 'f');
-    rect(g, 21, 17 + bodyY, 3, 4, 'W');
-    px(g, 22, 17 + bodyY, 'f');
+  if (pose === 'done' || dragging) {
+    const py = dragging ? (pose === 'drag1' ? 18 : 20) : 17;
+    rect(g, 7, py + bodyY, 3, 4, 'W');
+    px(g, 8, py + bodyY, 'f');
+    rect(g, 21, py + bodyY, 3, 4, 'W');
+    px(g, 22, py + bodyY, 'f');
   } else if (working) {
     const leftTap = pose === 'work1' || pose === 'work3';
     rect(g, 10, (leftTap ? 23 : 21) + bodyY, 2, 3, 'W');
@@ -376,23 +416,24 @@ function buildNova(pose) {
 
   // Eyes
   const ey = (thinking ? 12 : 13) + headY;
-  const shift =
-    thinking
-      ? 1
-      : pose === 'work1'
-        ? -1
-        : pose === 'work3'
-          ? 1
-          : 0;
+  const shift = thinking ? 1 : pose === 'work1' ? -1 : pose === 'work3' ? 1 : 0;
   if (pose === 'blink' || pose === 'sleep') {
     rect(g, 11, ey + 1, 3, 1, 'K');
     rect(g, 18, ey + 1, 3, 1, 'K');
   } else if (pose === 'done' || pose === 'hover1') {
-    px(g, 11, ey + 1, 'K'); px(g, 12, ey, 'K'); px(g, 13, ey + 1, 'K');
-    px(g, 18, ey + 1, 'K'); px(g, 19, ey, 'K'); px(g, 20, ey + 1, 'K');
+    px(g, 11, ey + 1, 'K');
+    px(g, 12, ey, 'K');
+    px(g, 13, ey + 1, 'K');
+    px(g, 18, ey + 1, 'K');
+    px(g, 19, ey, 'K');
+    px(g, 20, ey + 1, 'K');
   } else if (errored) {
-    px(g, 11, ey, 'R'); px(g, 13, ey, 'R'); px(g, 12, ey + 1, 'R');
-    px(g, 18, ey, 'R'); px(g, 20, ey, 'R'); px(g, 19, ey + 1, 'R');
+    px(g, 11, ey, 'R');
+    px(g, 13, ey, 'R');
+    px(g, 12, ey + 1, 'R');
+    px(g, 18, ey, 'R');
+    px(g, 20, ey, 'R');
+    px(g, 19, ey + 1, 'R');
   } else {
     rect(g, 11 + shift, ey, 2, working ? 2 : 3, 'K');
     px(g, 11 + shift, ey, 'C');
@@ -415,25 +456,55 @@ function buildBit(pose) {
   const thinking = isThinkPose(pose);
   const errored = isErrorPose(pose);
   const hovering = isHoverPose(pose);
+  const dragging = isDragPose(pose);
   const bodyY =
-    pose === 'idleBreathe' || pose === 'sleep' || pose === 'work2' || pose === 'work4'
-      ? 1
-      : pose === 'done' || pose === 'hover1'
+    pose === 'drag1'
+      ? -2
+      : pose === 'drag2'
         ? -1
-        : 0;
+        : pose === 'idleBreathe' || pose === 'sleep' || pose === 'work2' || pose === 'work4'
+          ? 1
+          : pose === 'done' || pose === 'hover1'
+            ? -1
+            : 0;
   const headY =
-    pose === 'idleBreathe'
-      ? 1
-      : pose === 'sleep'
-        ? 2
-        : pose === 'done' || pose === 'hover1'
-          ? -1
-          : pose === 'work2' || pose === 'work4'
-            ? 1
-            : pose === 'error2'
-              ? 1
-              : 0;
+    pose === 'drag1'
+      ? -2
+      : pose === 'drag2'
+        ? -1
+        : pose === 'idleBreathe'
+          ? 1
+          : pose === 'sleep'
+            ? 2
+            : pose === 'done' || pose === 'hover1'
+              ? -1
+              : pose === 'work2' || pose === 'work4'
+                ? 1
+                : pose === 'error2'
+                  ? 1
+                  : 0;
   const waveUp = pose === 'approval1' || hovering;
+
+  // Wide flapping wings drawn behind owl body when flying/dragging!
+  if (dragging) {
+    if (pose === 'drag1') {
+      // Wings UP wide
+      tri(g, 8, 19 + bodyY, 2, 10 + bodyY, 9, 13 + bodyY, 'T');
+      tri(g, 24, 19 + bodyY, 30, 10 + bodyY, 23, 13 + bodyY, 'T');
+      rect(g, 2, 12 + bodyY, 3, 2, 't');
+      rect(g, 27, 12 + bodyY, 3, 2, 't');
+      px(g, 3, 11 + bodyY, 'B');
+      px(g, 28, 11 + bodyY, 'B');
+    } else {
+      // Wings DOWN wide
+      tri(g, 8, 17 + bodyY, 2, 24 + bodyY, 9, 24 + bodyY, 'T');
+      tri(g, 24, 17 + bodyY, 30, 24 + bodyY, 23, 24 + bodyY, 'T');
+      rect(g, 2, 22 + bodyY, 3, 2, 't');
+      rect(g, 27, 22 + bodyY, 3, 2, 't');
+      px(g, 3, 23 + bodyY, 'B');
+      px(g, 28, 23 + bodyY, 'B');
+    }
+  }
 
   // Cozy owl body
   ellipse(g, 16, 18.5 + bodyY, 8.6, 8.6, 'B');
@@ -461,8 +532,10 @@ function buildBit(pose) {
   px(g, 24, 13 + headY, working ? 'C' : 'G');
   rect(g, 10, 8 + headY, 12, 1, 'T');
 
-  // Compact wings (flap-typing when working, both raised when done!)
-  if (pose === 'done') {
+  // Compact wings (hidden in favor of wide flapping wings while dragging)
+  if (dragging) {
+    // Wide wings already drawn behind body
+  } else if (pose === 'done') {
     ellipse(g, 7.6, 18 + bodyY, 1.9, 3.2, 'T');
     ellipse(g, 24.4, 18 + bodyY, 1.9, 3.2, 'T');
   } else if (working) {
@@ -487,23 +560,24 @@ function buildBit(pose) {
   px(g, 16, ey + 1, 't');
 
   // Eyes inside glasses
-  const shift =
-    thinking
-      ? 1
-      : pose === 'work1'
-        ? -1
-        : pose === 'work3'
-          ? 1
-          : 0;
+  const shift = thinking ? 1 : pose === 'work1' ? -1 : pose === 'work3' ? 1 : 0;
   if (pose === 'blink' || pose === 'sleep') {
     rect(g, 11, ey + 1, 3, 1, 'K');
     rect(g, 18, ey + 1, 3, 1, 'K');
   } else if (pose === 'done' || pose === 'hover1') {
-    px(g, 10, ey + 1, 'K'); px(g, 11, ey, 'K'); px(g, 12, ey + 1, 'K');
-    px(g, 19, ey + 1, 'K'); px(g, 20, ey, 'K'); px(g, 21, ey + 1, 'K');
+    px(g, 10, ey + 1, 'K');
+    px(g, 11, ey, 'K');
+    px(g, 12, ey + 1, 'K');
+    px(g, 19, ey + 1, 'K');
+    px(g, 20, ey, 'K');
+    px(g, 21, ey + 1, 'K');
   } else if (errored) {
-    px(g, 10, ey, 'R'); px(g, 12, ey, 'R'); px(g, 11, ey + 1, 'R');
-    px(g, 19, ey, 'R'); px(g, 21, ey, 'R'); px(g, 20, ey + 1, 'R');
+    px(g, 10, ey, 'R');
+    px(g, 12, ey, 'R');
+    px(g, 11, ey + 1, 'R');
+    px(g, 19, ey, 'R');
+    px(g, 21, ey, 'R');
+    px(g, 20, ey + 1, 'R');
   } else {
     rect(g, 11 + shift, ey, 2, working ? 2 : 3, 'K');
     px(g, 11 + shift, ey, 'C');
@@ -518,9 +592,10 @@ function buildBit(pose) {
   px(g, 10, ey + 2, 'P');
   px(g, 21, ey + 2, 'P');
 
-  // Little feet
-  rect(g, 12, 27 + bodyY, 3, 2, 'Y');
-  rect(g, 17, 27 + bodyY, 3, 2, 'Y');
+  // Little feet (dangle slightly when airborne!)
+  const footLift = pose === 'drag2' ? -1 : 0;
+  rect(g, 12, 27 + bodyY + footLift, 3, 2, 'Y');
+  rect(g, 17, 27 + bodyY + footLift, 3, 2, 'Y');
 
   return applyOutline(g, 'O');
 }
@@ -531,33 +606,13 @@ const BUILDERS = {
   bit: buildBit,
 };
 
-const POSES = [
-  'idle',
-  'idleBreathe',
-  'blink',
-  'sleep',
-  'thinking',
-  'thinking1',
-  'thinking2',
-  'work1',
-  'work2',
-  'work3',
-  'work4',
-  'approval1',
-  'approval2',
-  'done',
-  'error',
-  'error1',
-  'error2',
-];
-
 const spriteCache = new Map();
 
 function renderMatrixToCanvas(grid, palette) {
   const c = document.createElement('canvas');
   c.width = SPRITE_SIZE;
   c.height = SPRITE_SIZE;
-  const ctx = c.getContext('2d');
+  const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   for (let y = 0; y < SPRITE_SIZE; y++) {
     for (let x = 0; x < SPRITE_SIZE; x++) {
       const ch = grid[y][x];
@@ -586,7 +641,7 @@ function renderPetThumbnailDataUrl(petId, size = 48) {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
-  const ctx = c.getContext('2d');
+  const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(getSpriteCanvas(petId, 'idle'), 0, 0, size, size);
   return c.toDataURL('image/png');
@@ -604,18 +659,22 @@ const CODEX_ROWS = {
 };
 
 class PixelPetRenderer {
+  /** @param {HTMLCanvasElement} canvas */
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
     this.width = 104;
     this.height = 104;
     this.dpr = window.devicePixelRatio || 1;
     this.petId = 'astro';
+    /** @type {import('../types.d.ts').PetStatus} */
     this.status = 'idle';
     this.hasUnread = false;
     this.hovered = false;
     this.hoverSince = 0;
-    this.externalSheet = null; // { id, img, cellW, cellH }
+    this.dragging = false;
+    /** @type {{ id: string, img: HTMLImageElement, cellW: number, cellH: number } | null} */
+    this.externalSheet = null;
     this.sheetCache = new Map();
     this.lastFrame = performance.now();
     this.startTime = this.lastFrame;
@@ -623,8 +682,11 @@ class PixelPetRenderer {
     this.blinkUntil = 0;
     this.doneUntil = 0;
     this.patUntil = 0;
+    /** @type {Array<{ x: number, y: number, vx: number, vy: number, life: number, maxLife: number, color: string }>} */
     this.sparkles = [];
+    /** @type {number | null} */
     this.rafId = null;
+    /** @type {ReturnType<typeof setTimeout> | null} */
     this.timerId = null;
     this.paused = Boolean(document.hidden);
 
@@ -664,6 +726,7 @@ class PixelPetRenderer {
   }
 
   nextLowPowerDelay(now) {
+    if (this.dragging) return 130;
     if (this.status === 'working') return 190;
     if (this.status === 'thinking') return 280;
     if (this.status === 'approval') return 220;
@@ -685,6 +748,13 @@ class PixelPetRenderer {
     this.scheduleNow();
   }
 
+  setDragging(on) {
+    const next = Boolean(on);
+    if (next === this.dragging) return;
+    this.dragging = next;
+    this.scheduleNow();
+  }
+
   resize() {
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
@@ -694,7 +764,10 @@ class PixelPetRenderer {
     this.ctx.imageSmoothingEnabled = false;
   }
 
-  setState({ petId, status, hasUnread = false, spriteUrl, cellWidth = 192, cellHeight = 208 }) {
+  /**
+   * @param {{ petId?: string, status?: import('../types.d.ts').PetStatus, hasUnread?: boolean, spriteUrl?: string, cellWidth?: number, cellHeight?: number }} opts
+   */
+  setState({ petId, status, hasUnread = false, spriteUrl = '', cellWidth = 192, cellHeight = 208 }) {
     const prevStatus = this.status;
     if (status) this.status = status;
     this.hasUnread = Boolean(hasUnread);
@@ -756,6 +829,7 @@ class PixelPetRenderer {
   }
 
   resolvePose(now) {
+    if (this.dragging) return Math.floor(now / 130) % 2 === 0 ? 'drag1' : 'drag2';
     if (now < this.patUntil) return 'done';
     if (this.status === 'sleeping') return 'sleep';
     if (this.status === 'error') return Math.floor(now / 340) % 2 === 0 ? 'error1' : 'error2';
@@ -954,6 +1028,35 @@ class PixelPetRenderer {
     drawPixelZ(Math.round(80 + p2 * 8), Math.round(24 - p2 * 16), 3, a2);
   }
 
+  drawDragProp(ctx, now) {
+    const beat = Math.floor(now / 130) % 2;
+    if (this.petId === 'astro') {
+      // Cyan & gold mini-jetpack thrust below backpack
+      ctx.fillStyle = '#6be7ff';
+      ctx.fillRect(22, 74 + beat * 3, 6, 8);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(24, 76 + beat * 3, 2, 6);
+      ctx.fillStyle = '#a78bfa';
+      ctx.fillRect(20, 84 + beat * 2, 4, 4);
+    } else if (this.petId === 'nova') {
+      // Stardust trail below scarf & tail
+      ctx.fillStyle = beat === 0 ? '#ffd97d' : '#a78bfa';
+      ctx.fillRect(26, 80 + beat * 3, 3, 3);
+      ctx.fillStyle = beat === 0 ? '#6be7ff' : '#ffd97d';
+      ctx.fillRect(74, 76 - beat * 2, 3, 3);
+    } else {
+      // Crisp pixel wind puffs beneath Byte Owl's flapping wings
+      ctx.save();
+      ctx.fillStyle = 'rgba(190, 235, 255, 0.78)';
+      ctx.fillRect(10, 74 + beat * 6, 10, 2);
+      ctx.fillRect(84, 74 + beat * 6, 10, 2);
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(14, 80 + beat * 5, 6, 2);
+      ctx.fillRect(84, 80 + beat * 5, 6, 2);
+      ctx.restore();
+    }
+  }
+
   tick(now) {
     this.rafId = null;
     this.timerId = null;
@@ -964,13 +1067,19 @@ class PixelPetRenderer {
     ctx.clearRect(0, 0, this.width, this.height);
     ctx.imageSmoothingEnabled = false;
 
-    // Ground contact shadow
-    drawGroundShadow(ctx, 52, 91, 24, 5, this.status === 'sleeping' ? 0.2 : 0.3);
+    // Ground contact shadow (shrinks and softens when lifted/flying!)
+    if (this.dragging) {
+      drawGroundShadow(ctx, 52, 93, 14, 3, 0.14);
+    } else {
+      drawGroundShadow(ctx, 52, 91, 24, 5, this.status === 'sleeping' ? 0.2 : 0.3);
+    }
 
-    const doneHop = this.status === 'done' && now < this.doneUntil ? -Math.abs(Math.sin((now - this.startTime) / 130)) * 5 : 0;
+    const doneHop =
+      this.status === 'done' && now < this.doneUntil ? -Math.abs(Math.sin((now - this.startTime) / 130)) * 5 : 0;
     const hoverAge = now - this.hoverSince;
     const hoverHop = this.hovered && hoverAge < 280 ? -Math.sin((hoverAge / 280) * Math.PI) * 3 : 0;
-    const hopY = doneHop || hoverHop;
+    const dragBob = this.dragging ? Math.sin(now / 110) * 2.5 : 0;
+    const hopY = this.dragging ? dragBob : doneHop || hoverHop;
 
     if (this.externalSheet && this.externalSheet.img.complete) {
       const meta = CODEX_ROWS[this.status] || CODEX_ROWS.idle;
@@ -996,7 +1105,8 @@ class PixelPetRenderer {
       ctx.drawImage(sprite, 4, Math.round(2 + hopY), 96, 96);
 
       // Expressive pixel-art action props
-      if (this.status === 'working') this.drawWorkingProp(ctx, now);
+      if (this.dragging) this.drawDragProp(ctx, now);
+      else if (this.status === 'working') this.drawWorkingProp(ctx, now);
       else if (this.status === 'thinking') this.drawThinkingProp(ctx, now);
       else if (this.status === 'approval') this.drawApprovalProp(ctx, now);
       else if (this.status === 'error') this.drawErrorProp(ctx, now);

@@ -3,6 +3,10 @@ import { spawn } from 'node:child_process';
 function runProcess(cmd, args, timeoutMs = 4000) {
   return new Promise((resolve) => {
     let settled = false;
+    /**
+     * @param {boolean} ok
+     * @param {string | null} [error]
+     */
     const done = (ok, error = null) => {
       if (settled) return;
       settled = true;
@@ -16,7 +20,7 @@ function runProcess(cmd, args, timeoutMs = 4000) {
         windowsHide: true,
       });
     } catch (err) {
-      done(false, String(err?.message || err));
+      done(false, String(err instanceof Error ? err.message : err));
       return;
     }
 
@@ -31,7 +35,7 @@ function runProcess(cmd, args, timeoutMs = 4000) {
 
     child.on('error', (err) => {
       clearTimeout(timer);
-      done(false, String(err?.message || err));
+      done(false, String(err instanceof Error ? err.message : err));
     });
 
     child.on('close', (code) => {
@@ -93,14 +97,11 @@ export async function focusAntigravityWindow() {
       'exit 0',
     ].join('\n');
 
-    const res = await runProcess('powershell.exe', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-WindowStyle',
-      'Hidden',
-      '-Command',
-      psScript,
-    ], 6000);
+    const res = await runProcess(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
+      6000,
+    );
     return { ...res, platform };
   }
 

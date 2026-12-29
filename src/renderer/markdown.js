@@ -15,9 +15,7 @@ function renderMiniMarkdown(text) {
   let inList = false;
 
   const fmtInline = (line) =>
-    line
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    line.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
   for (const rawLine of lines) {
     const line = rawLine.trim();

@@ -1,11 +1,12 @@
 // Zero-dependency MCP stdio server + MCP App UI for Antigravity Pet.
 // Exposes the sidebar/aux_pane control center (`open_pet_control`) and tools
 // (`pet_toggle`, `pet_status`, `pet_configure`, `pet_approve`, `pet_demo`).
+
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,7 +15,7 @@ const APP_HTML_PATH = process.env.ANTIGRAVITY_PET_APP_HTML || path.join(__dirnam
 const PORT = Number(process.env.ANTIGRAVITY_PET_PORT || 47821);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const DATA_DIR = process.env.ANTIGRAVITY_PET_HOME || path.join(os.homedir(), '.antigravity-pet');
-const PLUGIN_VERSION = readJson(path.join(__dirname, '..', 'plugin.json'))?.version || '2.6.1';
+const PLUGIN_VERSION = readJson(path.join(__dirname, '..', 'plugin.json'))?.version || '2.7.0';
 
 function readJson(file) {
   try {
@@ -33,7 +34,11 @@ function readToken() {
   }
 }
 
-async function api(pathname, { method = 'GET', body } = {}) {
+/**
+ * @param {string} pathname
+ * @param {{ method?: string, body?: any }} [opts]
+ */
+async function api(pathname, { method = 'GET', body = undefined } = {}) {
   const token = readToken();
   const headers = { Authorization: `Bearer ${token}` };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -125,7 +130,8 @@ const TOOLS = [
   {
     name: 'open_pet_control',
     title: 'Antigravity Pet',
-    description: 'Open the Antigravity Pet control center to show/hide the floating mascot, switch skins, change shortcut or approval gate mode, and approve pending tools.',
+    description:
+      'Open the Antigravity Pet control center to show/hide the floating mascot, switch skins, change shortcut or approval gate mode, and approve pending tools.',
     inputSchema: { type: 'object', properties: {} },
     _meta: {
       ui: { resourceUri: APP_URI },
@@ -140,13 +146,15 @@ const TOOLS = [
   {
     name: 'pet_status',
     title: 'Get pet status',
-    description: 'Return whether the floating Antigravity Pet is running, its current state, available pets, and pending approvals.',
+    description:
+      'Return whether the floating Antigravity Pet is running, its current state, available pets, and pending approvals.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'pet_toggle',
     title: 'Show, hide, or toggle the floating pet',
-    description: 'Show, hide, or toggle the floating desktop pet window. Launches the pet automatically if it is not running yet.',
+    description:
+      'Show, hide, or toggle the floating desktop pet window. Launches the pet automatically if it is not running yet.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -171,7 +179,8 @@ const TOOLS = [
   {
     name: 'pet_approve',
     title: 'Resolve a pending tool approval',
-    description: 'Allow, always-allow for session, deny, or escalate to app for a pending approval inside Antigravity Pet.',
+    description:
+      'Allow, always-allow for session, deny, or escalate to app for a pending approval inside Antigravity Pet.',
     inputSchema: {
       type: 'object',
       required: ['id', 'action'],
@@ -216,13 +225,25 @@ async function handleToolCall(name, args = {}) {
         };
       } catch {
         if (action === 'hide') {
-          return { content: [{ type: 'text', text: 'Floating pet is already closed.' }], structuredContent: await getSnapshot() };
+          return {
+            content: [{ type: 'text', text: 'Floating pet is already closed.' }],
+            structuredContent: await getSnapshot(),
+          };
         }
         const launch = tryLaunchPet();
         if (launch.ok) await waitForPetReady(3000);
         const snap = await getSnapshot();
         return {
-          content: [{ type: 'text', text: launch.ok ? (snap.online ? 'Antigravity Pet is now running.' : 'Launching Antigravity Pet…') : launch.error }],
+          content: [
+            {
+              type: 'text',
+              text: launch.ok
+                ? snap.online
+                  ? 'Antigravity Pet is now running.'
+                  : 'Launching Antigravity Pet…'
+                : launch.error,
+            },
+          ],
           structuredContent: snap,
           isError: !launch.ok,
         };
@@ -265,7 +286,7 @@ async function handleToolCall(name, args = {}) {
     };
   } catch (err) {
     return {
-      content: [{ type: 'text', text: String(err?.message || err) }],
+      content: [{ type: 'text', text: String(err instanceof Error ? err.message : err) }],
       structuredContent: await getSnapshot(),
       isError: true,
     };

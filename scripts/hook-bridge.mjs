@@ -6,10 +6,11 @@
 //   * Always fail open: if the pet is closed or anything goes wrong, allow and move on fast.
 //
 // Zero dependencies on purpose: this file is copied as-is into ~/.gemini/config/plugins.
+
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 
 const DEFAULT_PORT = 47821;
 const port = Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
@@ -118,7 +119,9 @@ function summarizeTranscript(transcriptPath) {
 /** Keep hook payloads small: write_file content can be megabytes. */
 function shrink(value, depth = 0) {
   if (typeof value === 'string') {
-    return value.length > MAX_ARG_STRING ? `${value.slice(0, MAX_ARG_STRING)}… (+${value.length - MAX_ARG_STRING} chars)` : value;
+    return value.length > MAX_ARG_STRING
+      ? `${value.slice(0, MAX_ARG_STRING)}… (+${value.length - MAX_ARG_STRING} chars)`
+      : value;
   }
   if (!value || typeof value !== 'object') return value;
   if (depth >= 3) return Array.isArray(value) ? `[${value.length} items]` : '{…}';
@@ -222,7 +225,8 @@ async function main() {
     emit(res.ok ? sanitizeResponse(evt, await res.json()) : defaultOutput(evt));
   } catch (err) {
     emit(defaultOutput(evt));
-    const offline = err?.cause?.code === 'ECONNREFUSED' || err?.code === 'ECONNREFUSED';
+    const e = /** @type {{ code?: string, cause?: { code?: string } } | null} */ (err);
+    const offline = e?.cause?.code === 'ECONNREFUSED' || e?.code === 'ECONNREFUSED';
     if (offline && (evt === 'SessionStart' || firstInvocation)) maybeAutoLaunch();
   }
 }

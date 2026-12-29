@@ -1,7 +1,7 @@
 // 48x48 High-Craft Pixel Art Concepts inspired by Google / Gemini / Antigravity brand DNA.
 // Plain browser script (no build step, works over both file:// and http://).
 
-(function () {
+(() => {
   const SIZE = 48;
 
   const CONCEPTS = [
@@ -167,8 +167,8 @@
       for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
         const ax = Math.abs(x + 0.5 - cx);
         const ay = Math.abs(y + 0.5 - cy);
-        const d = Math.pow(ax, 0.62) + Math.pow(ay, 0.62);
-        const maxD = Math.pow(r, 0.62);
+        const d = ax ** 0.62 + ay ** 0.62;
+        const maxD = r ** 0.62;
         if (d <= maxD) {
           px(g, x, y, d < maxD * 0.55 ? coreCh : tipCh);
         }
@@ -214,17 +214,30 @@
       px(g, rx + 2, ey + 3, rightCh);
     } else if (pose === 'done') {
       // Joyful ^ ^ arcs
-      px(g, lx, ey + 2, leftCh); px(g, lx + 1, ey + 1, leftCh); px(g, lx + 2, ey + 1, leftCh); px(g, lx + 3, ey + 2, leftCh);
-      px(g, rx, ey + 2, rightCh); px(g, rx + 1, ey + 1, rightCh); px(g, rx + 2, ey + 1, rightCh); px(g, rx + 3, ey + 2, rightCh);
-      px(g, lx + 1, ey, hiCh); px(g, rx + 1, ey, hiCh);
+      px(g, lx, ey + 2, leftCh);
+      px(g, lx + 1, ey + 1, leftCh);
+      px(g, lx + 2, ey + 1, leftCh);
+      px(g, lx + 3, ey + 2, leftCh);
+      px(g, rx, ey + 2, rightCh);
+      px(g, rx + 1, ey + 1, rightCh);
+      px(g, rx + 2, ey + 1, rightCh);
+      px(g, rx + 3, ey + 2, rightCh);
+      px(g, lx + 1, ey, hiCh);
+      px(g, rx + 1, ey, hiCh);
     } else if (pose === 'error') {
       // Crisp X X eyes
-      px(g, lx, ey, errCh); px(g, lx + 3, ey, errCh);
-      px(g, lx + 1, ey + 1, errCh); px(g, lx + 2, ey + 1, errCh);
-      px(g, lx, ey + 2, errCh); px(g, lx + 3, ey + 2, errCh);
-      px(g, rx, ey, errCh); px(g, rx + 3, ey, errCh);
-      px(g, rx + 1, ey + 1, errCh); px(g, rx + 2, ey + 1, errCh);
-      px(g, rx, ey + 2, errCh); px(g, rx + 3, ey + 2, errCh);
+      px(g, lx, ey, errCh);
+      px(g, lx + 3, ey, errCh);
+      px(g, lx + 1, ey + 1, errCh);
+      px(g, lx + 2, ey + 1, errCh);
+      px(g, lx, ey + 2, errCh);
+      px(g, lx + 3, ey + 2, errCh);
+      px(g, rx, ey, errCh);
+      px(g, rx + 3, ey, errCh);
+      px(g, rx + 1, ey + 1, errCh);
+      px(g, rx + 2, ey + 1, errCh);
+      px(g, rx, ey + 2, errCh);
+      px(g, rx + 3, ey + 2, errCh);
     } else {
       const tall = pose === 'approval1' || pose === 'approval2' ? 5 : 4;
       rect(g, lx, ey, 3, tall, leftCh);
@@ -405,7 +418,10 @@
     px(g, 32, 23.5 + hy, 'K');
     // Serene smile
     if (pose === 'done') {
-      px(g, 22, 23.5 + hy, 'C'); px(g, 23, 24.5 + hy, 'C'); px(g, 24, 24.5 + hy, 'C'); px(g, 25, 23.5 + hy, 'C');
+      px(g, 22, 23.5 + hy, 'C');
+      px(g, 23, 24.5 + hy, 'C');
+      px(g, 24, 24.5 + hy, 'C');
+      px(g, 25, 23.5 + hy, 'C');
     } else if (pose === 'error') {
       rect(g, 22, 24.5 + hy, 4, 1, 'R');
     } else {
@@ -643,7 +659,8 @@
       if (this.status === 'sleeping') return 'sleep';
       if (this.status === 'error') return 'error';
       if (this.status === 'approval') return Math.floor(now / 420) % 2 === 0 ? 'approval1' : 'approval2';
-      if (this.status === 'working') return Math.floor(now / (this.motion === 'lively' ? 240 : 380)) % 2 === 0 ? 'work1' : 'work2';
+      if (this.status === 'working')
+        return Math.floor(now / (this.motion === 'lively' ? 240 : 380)) % 2 === 0 ? 'work1' : 'work2';
       if (this.status === 'thinking') return Math.floor(now / 850) % 2 === 0 ? 'thinking' : 'idle';
       if (this.status === 'done') {
         if (now < this.doneUntil) return 'done';
@@ -688,8 +705,12 @@
         ctx.restore();
       }
 
-      const livelyBob = this.motion === 'lively' && this.status !== 'sleeping' ? Math.sin((now - this.startTime) / 420) * s * 0.025 : 0;
-      const doneHop = this.status === 'done' && now < this.doneUntil ? -Math.abs(Math.sin((now - this.startTime) / 130)) * s * 0.055 : 0;
+      const livelyBob =
+        this.motion === 'lively' && this.status !== 'sleeping' ? Math.sin((now - this.startTime) / 420) * s * 0.025 : 0;
+      const doneHop =
+        this.status === 'done' && now < this.doneUntil
+          ? -Math.abs(Math.sin((now - this.startTime) / 130)) * s * 0.055
+          : 0;
 
       const pose = this.pickPose(now);
       const sprite = getSprite(this.conceptId, pose);

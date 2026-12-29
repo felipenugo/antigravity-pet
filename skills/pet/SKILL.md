@@ -1,4 +1,5 @@
 ---
+
 name: pet
 description: Show, hide, toggle, or open the Antigravity Pet control center. Use when the user runs /pet or asks to toggle/show/hide/open their floating pet.
 ---

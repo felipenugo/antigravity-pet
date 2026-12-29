@@ -27,7 +27,7 @@ body {
   height: 468px;
   background: transparent;
   overflow: hidden;
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--text);
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
@@ -72,12 +72,28 @@ body {
   background: var(--muted);
 }
 .dot.idle,
-.dot.sleeping { background: var(--green); opacity: 0.72; }
-.dot.thinking { background: var(--violet); box-shadow: 0 0 8px rgba(167, 139, 250, 0.6); }
-.dot.working { background: var(--blue); box-shadow: 0 0 8px rgba(94, 156, 255, 0.6); }
-.dot.approval { background: var(--amber); box-shadow: 0 0 9px rgba(245, 185, 66, 0.75); }
-.dot.done { background: var(--green); }
-.dot.error { background: var(--red); }
+.dot.sleeping {
+  background: var(--green);
+  opacity: 0.72;
+}
+.dot.thinking {
+  background: var(--violet);
+  box-shadow: 0 0 8px rgba(167, 139, 250, 0.6);
+}
+.dot.working {
+  background: var(--blue);
+  box-shadow: 0 0 8px rgba(94, 156, 255, 0.6);
+}
+.dot.approval {
+  background: var(--amber);
+  box-shadow: 0 0 9px rgba(245, 185, 66, 0.75);
+}
+.dot.done {
+  background: var(--green);
+}
+.dot.error {
+  background: var(--red);
+}
 
 .titles {
   display: flex;
@@ -117,7 +133,10 @@ body {
   cursor: pointer;
   display: grid;
   place-items: center;
-  transition: background 0.14s, color 0.14s, border-color 0.14s;
+  transition:
+    background 0.14s,
+    color 0.14s,
+    border-color 0.14s;
 }
 .icon-btn svg {
   width: 14px;
@@ -202,11 +221,21 @@ body {
   flex-shrink: 0;
   background: var(--muted);
 }
-.session-tab .tab-dot.thinking { background: var(--violet); }
-.session-tab .tab-dot.working { background: var(--blue); }
-.session-tab .tab-dot.approval { background: var(--amber); }
-.session-tab .tab-dot.done { background: var(--green); }
-.session-tab .tab-dot.error { background: var(--red); }
+.session-tab .tab-dot.thinking {
+  background: var(--violet);
+}
+.session-tab .tab-dot.working {
+  background: var(--blue);
+}
+.session-tab .tab-dot.approval {
+  background: var(--amber);
+}
+.session-tab .tab-dot.done {
+  background: var(--green);
+}
+.session-tab .tab-dot.error {
+  background: var(--red);
+}
 .session-tab .tab-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -238,7 +267,10 @@ body {
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  transition:
+    background 0.12s,
+    color 0.12s,
+    border-color 0.12s;
 }
 .bar-icon-btn svg {
   width: 12px;
@@ -294,7 +326,9 @@ body {
   padding: 6px 8px;
   border-radius: 8px;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition:
+    background 0.12s,
+    color 0.12s;
 }
 .picker-item:hover {
   background: var(--surface-2);
@@ -357,7 +391,7 @@ body {
 }
 
 .approval-detail {
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: "Cascadia Code", Consolas, monospace;
   font-size: 11px;
   line-height: 1.42;
   color: #fff6df;
@@ -382,8 +416,12 @@ body {
   outline: none;
   user-select: text;
 }
-.deny-note::placeholder { color: var(--muted); }
-.deny-note:focus { border-color: var(--amber); }
+.deny-note::placeholder {
+  color: var(--muted);
+}
+.deny-note:focus {
+  border-color: var(--amber);
+}
 
 .btn-row {
   display: grid;
@@ -398,14 +436,36 @@ body {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: filter 0.12s, background 0.12s;
+  transition:
+    filter 0.12s,
+    background 0.12s;
 }
-.btn:hover:not(:disabled) { filter: brightness(1.08); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-allow { background: var(--green); color: #052518; }
-.btn-always { background: rgba(94, 156, 255, 0.18); color: #9fc5ff; border-color: rgba(94, 156, 255, 0.35); }
-.btn-deny { background: rgba(242, 109, 125, 0.16); color: #ff9ba7; border-color: rgba(242, 109, 125, 0.32); }
-.btn-app { background: var(--surface-2); color: var(--text-2); border-color: var(--border); }
+.btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-allow {
+  background: var(--green);
+  color: #052518;
+}
+.btn-always {
+  background: rgba(94, 156, 255, 0.18);
+  color: #9fc5ff;
+  border-color: rgba(94, 156, 255, 0.35);
+}
+.btn-deny {
+  background: rgba(242, 109, 125, 0.16);
+  color: #ff9ba7;
+  border-color: rgba(242, 109, 125, 0.32);
+}
+.btn-app {
+  background: var(--surface-2);
+  color: var(--text-2);
+  border-color: var(--border);
+}
 
 /* ---------- Cards ---------- */
 .card {
@@ -448,10 +508,18 @@ body {
   padding: 2px 5px;
   border-radius: 6px;
   cursor: pointer;
-  transition: color 0.14s, background 0.14s;
+  transition:
+    color 0.14s,
+    background 0.14s;
 }
-.copy-btn svg { width: 12px; height: 12px; }
-.copy-btn:hover { color: var(--text); background: var(--surface-2); }
+.copy-btn svg {
+  width: 12px;
+  height: 12px;
+}
+.copy-btn:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
 
 .md-body {
   flex: 1;
@@ -474,7 +542,7 @@ body {
   border-radius: 99px;
 }
 .md-body code {
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: "Cascadia Code", Consolas, monospace;
   font-size: 10.5px;
   background: rgba(255, 255, 255, 0.08);
   padding: 1px 4px;
@@ -484,11 +552,20 @@ body {
   padding-left: 16px;
   margin: 4px 0;
 }
-.md-body p + p { margin-top: 5px; }
+.md-body p + p {
+  margin-top: 5px;
+}
 
-.activity-card { flex-shrink: 0; }
-.summary-head { cursor: pointer; list-style: none; }
-.summary-head::-webkit-details-marker { display: none; }
+.activity-card {
+  flex-shrink: 0;
+}
+.summary-head {
+  cursor: pointer;
+  list-style: none;
+}
+.summary-head::-webkit-details-marker {
+  display: none;
+}
 
 .count-badge {
   font-size: 10px;
@@ -525,10 +602,19 @@ body {
   text-transform: uppercase;
   flex-shrink: 0;
 }
-.st.done { color: var(--green); }
-.st.running { color: var(--blue); }
-.st.pending { color: var(--amber); }
-.st.denied, .st.error { color: var(--red); }
+.st.done {
+  color: var(--green);
+}
+.st.running {
+  color: var(--blue);
+}
+.st.pending {
+  color: var(--amber);
+}
+.st.denied,
+.st.error {
+  color: var(--red);
+}
 
 /* ---------- Empty State ---------- */
 .empty-state {
@@ -568,7 +654,9 @@ body {
   padding: 6px 14px;
   border-radius: 99px;
   cursor: pointer;
-  transition: background 0.14s, color 0.14s;
+  transition:
+    background 0.14s,
+    color 0.14s;
 }
 .subtle-pill:hover {
   background: var(--hover);
@@ -600,8 +688,13 @@ body {
   cursor: pointer;
   border-radius: 5px;
 }
-.clear-btn svg { width: 11px; height: 11px; }
-.clear-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.clear-btn svg {
+  width: 11px;
+  height: 11px;
+}
+.clear-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
 
 /* ---------- New Chat Banner ---------- */
 .new-chat-bar {
@@ -641,7 +734,11 @@ body {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.14s, border-color 0.14s, color 0.14s, filter 0.14s;
+  transition:
+    background 0.14s,
+    border-color 0.14s,
+    color 0.14s,
+    filter 0.14s;
 }
 .idle-cta svg {
   width: 13px;
@@ -679,7 +776,9 @@ body {
   border-radius: 99px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 .composer.new-chat-mode {
   border-color: rgba(94, 156, 255, 0.58);
@@ -699,7 +798,9 @@ body {
   padding: 5px 0;
   user-select: text;
 }
-.composer input::placeholder { color: var(--muted); }
+.composer input::placeholder {
+  color: var(--muted);
+}
 .composer button {
   width: 28px;
   height: 28px;
@@ -711,10 +812,18 @@ body {
   color: #0b1020;
   cursor: pointer;
   flex-shrink: 0;
-  transition: filter 0.12s, transform 0.12s;
+  transition:
+    filter 0.12s,
+    transform 0.12s;
 }
-.composer button svg { width: 14px; height: 14px; }
-.composer button:hover { filter: brightness(1.08); transform: scale(1.04); }
+.composer button svg {
+  width: 14px;
+  height: 14px;
+}
+.composer button:hover {
+  filter: brightness(1.08);
+  transform: scale(1.04);
+}
 
 /* ---------- Settings View ---------- */
 .settings-section {
@@ -749,7 +858,10 @@ body {
   cursor: pointer;
   transition: all 0.14s;
 }
-.skin-btn:hover { background: var(--hover); color: var(--text); }
+.skin-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
 .skin-btn.active {
   border-color: rgba(94, 156, 255, 0.55);
   background: rgba(94, 156, 255, 0.11);
@@ -780,7 +892,9 @@ body {
   cursor: pointer;
   transition: all 0.14s;
 }
-.segmented button:hover { color: var(--text); }
+.segmented button:hover {
+  color: var(--text);
+}
 .segmented button.active {
   background: var(--blue);
   color: #091322;
@@ -801,14 +915,17 @@ body {
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-2);
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: "Cascadia Code", Consolas, monospace;
   font-size: 10.5px;
   padding: 6px 8px;
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.14s;
 }
-.pill-grid button:hover { background: var(--hover); color: var(--text); }
+.pill-grid button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
 .pill-grid button.active {
   border-color: rgba(94, 156, 255, 0.55);
   background: rgba(94, 156, 255, 0.13);
@@ -841,7 +958,7 @@ body {
   cursor: pointer;
   transition: background 0.16s;
 }
-.toggle[aria-pressed='true'] {
+.toggle[aria-pressed="true"] {
   background: var(--blue);
 }
 .toggle .knob {
@@ -854,7 +971,7 @@ body {
   background: #ffffff;
   transition: transform 0.16s;
 }
-.toggle[aria-pressed='true'] .knob {
+.toggle[aria-pressed="true"] .knob {
   transform: translateX(13px);
 }
 
@@ -875,8 +992,12 @@ body {
   border-radius: 9px;
   cursor: pointer;
 }
-.footer-btn:hover { background: var(--hover); }
-.footer-btn.muted-btn { color: var(--muted); }
+.footer-btn:hover {
+  background: var(--hover);
+}
+.footer-btn.muted-btn {
+  color: var(--muted);
+}
 
 .toast {
   margin-top: auto;

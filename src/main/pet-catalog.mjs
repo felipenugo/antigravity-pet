@@ -87,10 +87,7 @@ function scanSpritesheetDir(baseDir, source) {
 export function listPets(dirs = {}) {
   const customDir = dirs.customDir ?? getCustomPetsDir();
   const codexDir = dirs.codexDir ?? getCodexPetsDir();
-  const discovered = [
-    ...scanSpritesheetDir(customDir, 'custom'),
-    ...scanSpritesheetDir(codexDir, 'codex'),
-  ];
+  const discovered = [...scanSpritesheetDir(customDir, 'custom'), ...scanSpritesheetDir(codexDir, 'codex')];
   return [
     ...BUILTIN_PETS.map((p) => ({ ...p, format: 'builtin' })),
     ...discovered.map(({ filePath: _omit, contentType: _omitType, ...pub }) => pub),

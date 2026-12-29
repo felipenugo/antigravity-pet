@@ -1,9 +1,9 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
+import test from 'node:test';
 import { createPetServer } from '../src/main/server.mjs';
 import { cleanUserPrompt, parseTranscript } from '../src/main/transcript.mjs';
 
@@ -211,7 +211,10 @@ test('smart gate auto-allows read-only tools and gates mutating tools with expli
       token: tok,
       body: {
         eventName: 'PreToolUse',
-        payload: { conversationId: 'c2', toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: 'npm test' } } },
+        payload: {
+          conversationId: 'c2',
+          toolCall: { id: 'c1', name: 'run_command', args: { CommandLine: 'npm test' } },
+        },
       },
     });
     await new Promise((r) => setTimeout(r, 40));
@@ -227,7 +230,10 @@ test('smart gate auto-allows read-only tools and gates mutating tools with expli
       token: tok,
       body: {
         eventName: 'PreToolUse',
-        payload: { conversationId: 'c2', toolCall: { id: 'c2', name: 'run_command', args: { CommandLine: 'npm run check' } } },
+        payload: {
+          conversationId: 'c2',
+          toolCall: { id: 'c2', name: 'run_command', args: { CommandLine: 'npm run check' } },
+        },
       },
     });
     assert.deepEqual(second.json, { decision: 'allow' });
@@ -282,14 +288,20 @@ test('Stop hook delivers queued follow-up once and avoids continuation loops', a
     const guarded = await reqJson(`${base}/api/hook`, {
       method: 'POST',
       token: tok,
-      body: { eventName: 'Stop', payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: true } },
+      body: {
+        eventName: 'Stop',
+        payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: true },
+      },
     });
     assert.deepEqual(guarded.json, {});
 
     const first = await reqJson(`${base}/api/hook`, {
       method: 'POST',
       token: tok,
-      body: { eventName: 'Stop', payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: false } },
+      body: {
+        eventName: 'Stop',
+        payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: false },
+      },
     });
     assert.equal(first.json.decision, 'continue');
     assert.match(first.json.reason, /Update changelog/);
@@ -297,7 +309,10 @@ test('Stop hook delivers queued follow-up once and avoids continuation loops', a
     const second = await reqJson(`${base}/api/hook`, {
       method: 'POST',
       token: tok,
-      body: { eventName: 'Stop', payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: false } },
+      body: {
+        eventName: 'Stop',
+        payload: { conversationId: 'c3', terminationReason: 'NO_TOOL_CALL', continuationActive: false },
+      },
     });
     assert.deepEqual(second.json, {});
     assert.equal(srv.getPublicState().aggregate.status, 'done');
@@ -635,7 +650,11 @@ test('idle existing session never silently spawns a new chat; /api/conversations
           ok: true,
           json: async () => ({
             conversations: [
-              { id: 'c-list-1', annotations: { title: 'OFF TOPIC' }, state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-29T12:00:00Z' } },
+              {
+                id: 'c-list-1',
+                annotations: { title: 'OFF TOPIC' },
+                state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-29T12:00:00Z' },
+              },
               { id: 'c-list-2', state: { summary: 'Refactor auth', runState: 'RUN_STATE_RUNNING' } },
             ],
           }),

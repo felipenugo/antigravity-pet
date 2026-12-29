@@ -3,51 +3,73 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] - 2026-12-29
+
+### Added
+
+- **Flying animation while dragging:** Byte Owl flaps wide wings with air puffs, Astro-Neko fires mini-jetpack thrusters, and Nova Fox glides with a fluttering scarf and stardust trail, accompanied by a smaller airborne ground shadow.
+- **TypeScript `checkJs` + Biome:** added `tsconfig.json`, `src/types.d.ts`, and `biome.json` (`npm run typecheck`, `npm run lint`, `npm run format`), integrated into `npm run check` and GitHub Actions CI with zero build step and zero runtime overhead.
+
+### Fixed
+
+- **Zero-drift drag on Windows DPI scaling:** replaced incremental renderer `screenX/screenY` deltas with `screen.getCursorScreenPoint()` absolute grab-offset tracking in Electron main process so the pet stays locked under the cursor.
+- **Removed greenish hover tint:** deleted `#pet-hit:hover` background rectangle behind the pet sprite.
+
 ## [2.6.1] - 2026-12-29
 
 ### Fixed
+
 - **Honest idle-tab composer UX:** replaced the misleading text input on idle existing conversations (where Antigravity's `ConversationService` does not expose a message-injection RPC) with clear **Continue in Antigravity** and **+ New chat** buttons.
 - **Comic bubble placeholder clarity:** clearly indicates whether sending will start a new chat, queue onto an active turn, or ask a new question.
 
 ## [2.6.0] - 2026-12-29
 
 ### Added
+
 - **Comic speech bubble quick chat (`chatWin`):** clicking the hover dock's chat icon opens a compact comic speech bubble right above/below the pet (with a directional tail pointing at it) where you can type directly and read live replies, typing dots, and inline Allow/Deny controls without opening the full panel.
 - **Lively hover animations:** Astro-Neko, Nova Fox, and Byte Owl perk up, wave, bounce briefly, and sparkle when hovered while returning to 0% CPU calm idle immediately on unhover.
 - **Panel session bar (`+` & chat browser):** added `+` New Chat and browse buttons powered by `GET /api/conversations` (`ListConversations`) and `POST /api/sessions/select`.
 
 ### Fixed
+
 - **Idle tab messaging safety:** `POST /api/followup` no longer silently redirects a message for an existing idle conversation (e.g. `OFF TOPIC`) into a brand-new chat; it returns `mode: 'open_in_app'` so the panel clearly copies & opens Antigravity instead.
 - **Cold-open blank panel flash & heartbeat DOM thrashing:** panel now fetches `/api/state` immediately on boot and memoizes tab/response/activity signatures across 25 s SSE heartbeats; `#response-card` now flex-fills available height.
 
 ### Changed
+
 - **Internal architecture & dead-code audit:** extracted `src/main/antigravity-api.mjs` and shared `src/renderer/markdown.js`, unified lazy popup creation in `src/main/main.mjs`, removed unused `readToken` in `src/main/auth.mjs`, avoided scanning unrelated pet directories in `src/main/pet-catalog.mjs`, wired `ackSession` properly, normalized `sound.js` to LF, and cleaned up stale version fallbacks and `EventSource` unload leaks.
 
 ## [2.5.0] - 2026-12-29
 
 ### Fixed
+
 - **Windows click-to-focus bug:** removed `SwitchToThisWindow` (which minimized/deactivated Antigravity when already foreground) and replaced it with safe `GetForegroundWindow` + `AttachThreadInput` + `BringWindowToTop` + `SetForegroundWindow`.
 - **Quick New Chat end-to-end:** seeded in-memory Language Server credentials via `initialLsEnv` and `POST /api/ls-env` (synced from `mcp/server.mjs`), omitted `outside-of-project`, retried once without `projectId` on failure, and fixed the lazy `panelWin` cold-open mode race via `initialMode` + top-level `onPanelMode`.
 
 ### Changed
+
 - **Expressive pixel-art animations:** replaced the generic `#status-dot` circle with handcrafted pixel-art action props and 4-frame animations across Astro-Neko, Nova Fox, and Byte Owl — holographic typing mini-terminal when `working`, pixel thought cloud + pulsing Gemini star when `thinking`, bobbing amber `!` badge on `approval`, victory pose + unread sparkle on `done`, pixel sweat-drop on `error`, and crisp pixel `zZ` on `sleeping` — keeping `idle` calm and low-power.
 - **Hover dock Mute toggle:** replaced the Approval Gate dock icon with a 1-click Mute / Unmute Chimes speaker button.
 
 ## [2.4.0] - 2026-12-29
 
 ### Added
+
 - **Hover quick-action dock:** hovering the pet reveals 3 icon-only buttons underneath (New Chat, Approval Gate toggle, Open Panel) with dynamic Windows `setShape()` hit-testing so unhovered areas stay click-through.
 - **Quick New Chat flow:** `POST /api/new-chat` always starts a new Antigravity conversation (even while another session is busy), falling back to clipboard + focus when offline; panel opens directly into a focused New Chat composer mode.
 
 ### Changed
+
 - **Click pet to focus Antigravity:** single-clicking the pet now restores and focuses Antigravity immediately, matching Codex Pet's interaction model.
 
 ## [2.3.0] - 2026-12-29
 
 ### Fixed
+
 - Eliminated the Windows 11 white `Pet` title bar on the floating overlay (`type: 'toolbar'`, `roundedCorners: false`, `backgroundMaterial: 'none'`, `setShape`, empty `<title>`, popup menu without `{ window: petWin }`, and `app.disableHardwareAcceleration()`).
 
 ### Changed
+
 - **Lower idle RAM & CPU:** lazy `panelWin` creation with 45 s auto-destroy on hide, disabled GPU process, V8 `--max-old-space-size=64`, and low-power `setTimeout` rendering while idle (uses `requestAnimationFrame` only for brief bursts).
 - **Redesigned Control Panel (`344×468`):** layered dark surfaces, inline SVG icons, main view vs. settings view, hero approval card, clickable shortcut pills, pill composer, and clean empty state.
 - **Security hardening:** loopback-only `lsEnv.address`, strict `resolveApproval` action enum (`400` on invalid), strict accelerator regex, `sandbox: true` + navigation lockdown on Electron windows, tightened CSP, `electron` binary validation in `mcp/server.mjs`, `shell: false` for `git` and `REPO_URL` allowlist in `bin/cli.mjs`, and CSP/Referrer headers on JSON responses.
@@ -56,25 +78,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [2.2.0] - 2026-12-29
 
 ### Added
+
 - Root-level Antigravity plugin layout (`plugin.json`, `hooks.json`, `mcp_config.json`, `mcp/`, `skills/`, `scripts/hook-bridge.mjs`, `assets/logo.svg`) enabling direct installation via `agy plugin install https://github.com/felipenugo/antigravity-pet`.
 - Zero-clone installer command `npx -y github:felipenugo/antigravity-pet` (`cmdSetup` in `bin/cli.mjs`) that sets up a persistent copy in `~/.antigravity-pet/app`, registers the plugin, and launches the floating pet.
 - Official `$schema` and `suggestedPrompts` in `plugin.json`.
 
 ### Changed
+
 - Rewrote `README.md` into a concise, visual, `better-claude`-inspired layout focused on zero-clone install commands and clean feature tables.
 
 ## [2.1.0] - 2026-12-29
 
 ### Added
+
 - **2D Design Studio** (`design-studio/` + `npm run studio` on `http://127.0.0.1:47890`) featuring 3 original 48×48 Google/Gemini/Antigravity pixel-art concepts (**Gravita**, **Geminyx**, and **Aero-A**), Codex side-by-side scale reference, backdrop switcher, calm/lively cadence toggle, all 11 poses strip, and PNG spritesheet export.
 - Open-source repository structure: verified preview screenshots in `docs/assets/`, `CONTRIBUTING.md`, `CHANGELOG.md`, GitHub issue templates, and PR template.
 
 ### Fixed
+
 - In-place plugin installation in `bin/cli.mjs` no longer fails with `EPERM` on Windows when Antigravity holds an open handle to the active MCP server directory.
 
 ## [2.0.3] - 2026-12-29
 
 ### Fixed
+
 - Cleared unread session dot on `petWin` when opening the panel (`ackAll`) or switching session tabs (`POST /api/sessions/:id/ack`).
 - Prevented `.skin-row` DOM thrashing on SSE ticks (thumbnails built once; only `.active` toggles).
 - Fixed panel toggle bounce right after `blur` auto-hide (`250ms` guard).
@@ -89,16 +116,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [2.0.2] - 2026-12-29
 
 ### Fixed
+
 - Added `flex-shrink: 0` to panel header, session tabs, approval card, and controls so multi-session tabs never compress vertically.
 
 ## [2.0.1] - 2026-12-29
 
 ### Fixed
+
 - Auto-open `panelWin` when interactive demo triggers a simulated approval card.
 
 ## [2.0.0] - 2026-12-29
 
 ### Added
+
 - Two-window Electron architecture: tight `104×104` `petWin` (`thickFrame: false`, `focusable: false`, draggable to `y = 0`) and separate `360×516` frosted `panelWin`.
 - Calm 32×32 pixel-art pets (**Astro-Neko**, **Nova Fox**, **Byte Owl**) + automatic discovery of Codex v1/v2 spritesheets in `~/.codex/pets/` and `~/.antigravity-pet/pets/`.
 - Global keyboard shortcut (`Alt+Shift+A`, configurable to `Ctrl+Alt+P`, `Alt+Shift+P`, or Off).
@@ -109,9 +139,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [1.0.1] - 2026-12-29
 
 ### Fixed
+
 - Explicit `{"decision":"allow"}` returned on `PreToolUse` passthrough and fail-open paths (fixing Antigravity treating `{}` as deny).
 
 ## [1.0.0] - 2026-12-29
 
 ### Added
+
 - Initial release: local bridge server, Antigravity lifecycle hooks, transparent floating Electron overlay, CLI, and Windows/macOS/Linux one-command installers.

@@ -1,17 +1,17 @@
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createConversation, getConversation, listConversations } from './antigravity-api.mjs';
+import { extractToken, isAllowedHost, loadOrCreateToken, tokensEqual } from './auth.mjs';
+import { getConfigPath, getTokenPath, readJsonSafe, writeJsonAtomic } from './paths.mjs';
+import { READ_ONLY_TOOLS, sanitizeArgs, summarizeTool } from './tools.mjs';
 import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
-import { READ_ONLY_TOOLS, sanitizeArgs, summarizeTool } from './tools.mjs';
-import { extractToken, isAllowedHost, loadOrCreateToken, tokensEqual } from './auth.mjs';
-import { createConversation, getConversation, listConversations } from './antigravity-api.mjs';
-import { getConfigPath, getTokenPath, readJsonSafe, writeJsonAtomic } from './paths.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.6.1';
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.7.0';
 
 const LEGACY_PET_MAP = {
   astroneko: 'astro',
@@ -58,6 +58,7 @@ const LOOPBACK_ADDR_RE = /^(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}$/i;
 const VALID_APPROVAL_ACTIONS = new Set(['allow', 'allow_session', 'deny', 'ask']);
 
 function normalizeSettings(raw = {}) {
+  /** @type {import('../types.d.ts').PetSettings} */
   const s = { ...DEFAULT_SETTINGS };
   if (VALID_GATE_MODES.has(raw.gateMode)) s.gateMode = raw.gateMode;
   // v1 used `skin`; keep users' choice working.
@@ -82,7 +83,12 @@ function truncate(str, max) {
 }
 
 function oneLine(str, max = 80) {
-  return truncate(String(str || '').replace(/\s+/g, ' ').trim(), max);
+  return truncate(
+    String(str || '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    max,
+  );
 }
 
 function readJsonBody(req, maxBytes = 4 * 1024 * 1024) {
@@ -123,6 +129,10 @@ function sendJson(res, statusCode, body) {
   res.end(JSON.stringify(body));
 }
 
+/**
+ * @param {string} id
+ * @returns {import('../types.d.ts').PetSession}
+ */
 function createSession(id) {
   const now = Date.now();
   return {
@@ -204,6 +214,7 @@ export function createPetServer(options = {}) {
   if (options.initialLsEnv) updateLsEnv(options.initialLsEnv);
 
   let soundSeq = 0;
+  /** @type {import('../types.d.ts').SoundCue | null} */
   let soundCue = null;
   let lastActivityAt = Date.now();
   let broadcastQueued = false;
@@ -274,6 +285,7 @@ export function createPetServer(options = {}) {
       const first = pendingApprovals.values().next().value;
       return { status: 'approval', statusText: first.label, sessionId: first.conversationId };
     }
+    /** @type {import('../types.d.ts').PetSession | null} */
     let best = null;
     for (const s of list) {
       const p = STATUS_PRIORITY[s.status] || 0;
@@ -609,7 +621,12 @@ export function createPetServer(options = {}) {
           session.statusText = 'Done';
           session.errorText = '';
           cue('done');
-          onNotify({ type: 'done', sessionId: session.id, title: session.title, text: oneLine(session.lastResponse, 140) });
+          onNotify({
+            type: 'done',
+            sessionId: session.id,
+            title: session.title,
+            text: oneLine(session.lastResponse, 140),
+          });
         }
         touch(session);
         broadcast();
@@ -648,8 +665,7 @@ export function createPetServer(options = {}) {
     if (!text) return { ok: false, error: 'empty_prompt' };
     const explicitId = typeof body?.conversationId === 'string' && body.conversationId ? body.conversationId : '';
     const target =
-      (explicitId && sessions.get(explicitId)) ||
-      [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      (explicitId && sessions.get(explicitId)) || [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
 
     const busy = target && ['thinking', 'working', 'approval'].includes(target.status) && !target.isDemo;
     if (busy) {
@@ -833,7 +849,7 @@ export function createPetServer(options = {}) {
       const id = decodeURIComponent(pathname.slice('/api/approvals/'.length));
       const body = await readJsonBody(req);
       const result = resolveApproval(id, String(body?.action || ''), String(body?.reason || ''));
-      return sendJson(res, result.ok ? 200 : (result.status || 404), result);
+      return sendJson(res, result.ok ? 200 : result.status || 404, result);
     }
 
     if (method === 'POST' && pathname === '/api/settings') {
@@ -937,6 +953,7 @@ export function createPetServer(options = {}) {
       const cmd = { type: 'snapshot', path: body?.path };
       if (body?.hover) cmd.hover = true;
       if (body?.previewHoverAnim) cmd.previewHoverAnim = true;
+      if (body?.previewDrag) cmd.previewDrag = true;
       if (body?.chatBubble) cmd.chatBubble = true;
       if (typeof body?.panelMode === 'string' && body.panelMode) cmd.panelMode = body.panelMode;
       if (typeof body?.previewStatus === 'string' && body.previewStatus) cmd.previewStatus = body.previewStatus;
@@ -964,7 +981,7 @@ export function createPetServer(options = {}) {
     try {
       await routes(req, res, url);
     } catch (err) {
-      sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+      sendJson(res, 400, { ok: false, error: String(err instanceof Error ? err.message : err) });
     }
   });
 
@@ -982,13 +999,16 @@ export function createPetServer(options = {}) {
   heartbeat.unref?.();
 
   async function start() {
-    await new Promise((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(port, host, () => {
-        server.off('error', reject);
-        resolve();
-      });
-    });
+    await new Promise(
+      /** @param {(v?: void) => void} resolve */
+      (resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, host, () => {
+          server.off('error', reject);
+          resolve();
+        });
+      },
+    );
     const addr = server.address();
     boundPort = typeof addr === 'object' && addr ? addr.port : port;
     return boundPort;
@@ -1015,7 +1035,10 @@ export function createPetServer(options = {}) {
     }
     sseClients.clear();
     server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(() => resolve()));
+    await new Promise(
+      /** @param {(v?: void) => void} resolve */
+      (resolve) => server.close(() => resolve()),
+    );
   }
 
   function ackAll() {

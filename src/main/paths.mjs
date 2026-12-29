@@ -33,6 +33,11 @@ export function ensureDir(dir) {
   return dir;
 }
 
+/**
+ * @param {string} file
+ * @param {any} [fallback]
+ * @returns {any}
+ */
 export function readJsonSafe(file, fallback = null) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));

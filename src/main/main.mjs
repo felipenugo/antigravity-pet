@@ -1,22 +1,22 @@
-import {
-  app,
-  BrowserWindow,
-  Tray,
-  Menu,
-  screen,
-  ipcMain,
-  clipboard,
-  nativeImage,
-  globalShortcut,
-  Notification,
-} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPetServer, DEFAULT_PORT } from './server.mjs';
-import { listPets, resolvePetSprite } from './pet-catalog.mjs';
-import { focusAntigravityWindow } from './window-focus.mjs';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  Notification,
+  nativeImage,
+  screen,
+  Tray,
+} from 'electron';
 import { getInstallInfoPath, writeJsonAtomic } from './paths.mjs';
+import { listPets, resolvePetSprite } from './pet-catalog.mjs';
+import { createPetServer, DEFAULT_PORT } from './server.mjs';
+import { focusAntigravityWindow } from './window-focus.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -47,12 +47,19 @@ app.commandLine.appendSwitch('js-flags', '--max-old-space-size=64');
 app.commandLine.appendSwitch('disable-extensions');
 app.commandLine.appendSwitch('disable-background-networking');
 
+/** @type {BrowserWindow | null} */
 let petWin = null;
+/** @type {BrowserWindow | null} */
 let panelWin = null;
+/** @type {BrowserWindow | null} */
 let chatWin = null;
+/** @type {ReturnType<typeof setTimeout> | null} */
 let panelDestroyTimer = null;
+/** @type {ReturnType<typeof setTimeout> | null} */
 let chatDestroyTimer = null;
+/** @type {Tray | null} */
 let tray = null;
+/** @type {ReturnType<typeof import('./server.mjs').createPetServer> | null} */
 let petServer = null;
 let isQuitting = false;
 let currentPort = Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
@@ -60,6 +67,8 @@ let registeredShortcut = '';
 let lastPanelBlurAt = 0;
 let petHoverExpanded = false;
 let currentPanelMode = 'default';
+/** @type {{ x: number, y: number } | null} */
+let dragOffset = null;
 
 function applyPetShape(expanded) {
   const next = Boolean(expanded);
@@ -103,7 +112,8 @@ function getDefaultPetPos() {
 function positionPanelNextToPet() {
   if (!petWin || petWin.isDestroyed() || !panelWin || panelWin.isDestroyed()) return;
   const [px, py] = petWin.getPosition();
-  const display = screen.getDisplayNearestPoint({ x: px + PET_W / 2, y: py + PET_SPRITE / 2 }) || screen.getPrimaryDisplay();
+  const display =
+    screen.getDisplayNearestPoint({ x: px + PET_W / 2, y: py + PET_SPRITE / 2 }) || screen.getPrimaryDisplay();
   const wa = display.workArea;
 
   let x = px + PET_PAD_X + PET_SPRITE - PANEL_W;
@@ -178,7 +188,8 @@ function createPopupWindow(width, height, htmlRelPath) {
 function positionChatBubbleNextToPet() {
   if (!petWin || petWin.isDestroyed() || !chatWin || chatWin.isDestroyed()) return;
   const [px, py] = petWin.getPosition();
-  const display = screen.getDisplayNearestPoint({ x: px + PET_W / 2, y: py + PET_SPRITE / 2 }) || screen.getPrimaryDisplay();
+  const display =
+    screen.getDisplayNearestPoint({ x: px + PET_W / 2, y: py + PET_SPRITE / 2 }) || screen.getPrimaryDisplay();
   const wa = display.workArea;
 
   let x = px + PET_W / 2 - CHAT_W / 2;
@@ -231,7 +242,9 @@ function ensureChatWin() {
   chatWin.on('blur', () => {
     if (!chatWin || chatWin.isDestroyed()) return;
     const st = petServer?.getPublicState();
-    const busy = (st?.pendingApprovals?.length || 0) > 0 || ['thinking', 'working'].includes(st?.aggregate?.status);
+    const busy =
+      (st?.pendingApprovals?.length || 0) > 0 ||
+      Boolean(st?.aggregate?.status && ['thinking', 'working'].includes(st.aggregate.status));
     if (!busy) {
       chatWin.hide();
       scheduleChatDestroy();
@@ -396,7 +409,9 @@ function syncLoginItem(enabled) {
 }
 
 function buildTrayMenu() {
-  const s = petServer ? petServer.getSettings() : { gateMode: 'auto', petId: 'astro', muted: false, shortcut: 'Alt+Shift+A' };
+  const s = petServer
+    ? petServer.getSettings()
+    : { gateMode: 'auto', petId: 'astro', muted: false, shortcut: 'Alt+Shift+A' };
   const visible = petWin && !petWin.isDestroyed() && petWin.isVisible();
   const pets = listPets();
 
@@ -495,6 +510,7 @@ function refreshTray() {
 }
 
 function createPetWindow() {
+  if (!petServer) return;
   const s = petServer.getSettings();
   const initialPos = s.anchor
     ? clampPetPos(s.anchor.x - PET_SPRITE - PET_PAD_X, s.anchor.y - PET_SPRITE)
@@ -566,16 +582,28 @@ function registerIpc() {
     initialMode: currentPanelMode,
   }));
 
-  ipcMain.on('pet:drag-move', (_event, delta) => {
+  ipcMain.on('pet:drag-start', () => {
     if (!petWin || petWin.isDestroyed()) return;
-    const [cx, cy] = petWin.getPosition();
-    const next = clampPetPos(cx + (delta?.dx || 0), cy + (delta?.dy || 0));
+    const cursor = screen.getCursorScreenPoint();
+    const [wx, wy] = petWin.getPosition();
+    dragOffset = { x: cursor.x - wx, y: cursor.y - wy };
+  });
+
+  ipcMain.on('pet:drag-move', () => {
+    if (!petWin || petWin.isDestroyed()) return;
+    const cursor = screen.getCursorScreenPoint();
+    if (!dragOffset) {
+      const [wx, wy] = petWin.getPosition();
+      dragOffset = { x: cursor.x - wx, y: cursor.y - wy };
+    }
+    const next = clampPetPos(cursor.x - dragOffset.x, cursor.y - dragOffset.y);
     petWin.setBounds({ x: next.x, y: next.y, width: PET_W, height: PET_H }, false);
     if (panelWin?.isVisible()) positionPanelNextToPet();
     if (chatWin?.isVisible()) positionChatBubbleNextToPet();
   });
 
   ipcMain.on('pet:drag-end', () => {
+    dragOffset = null;
     if (!petWin || petWin.isDestroyed()) return;
     const [x, y] = petWin.getPosition();
     petServer?.updateSettings({ anchor: { x: x + PET_PAD_X + PET_SPRITE, y: y + PET_SPRITE } });
@@ -650,6 +678,10 @@ async function handleCommand(cmd) {
       petWin.webContents.send('pet:preview-hover-anim', true);
       await new Promise((r) => setTimeout(r, 160));
     }
+    if (cmd.previewDrag && petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pet:preview-drag', true);
+      await new Promise((r) => setTimeout(r, 160));
+    }
     if (cmd.hover && petWin && !petWin.isDestroyed()) {
       petWin.webContents.send('pet:preview-hover', true);
       await new Promise((r) => setTimeout(r, 180));
@@ -666,6 +698,9 @@ async function handleCommand(cmd) {
     if (cmd.hover && petWin && !petWin.isDestroyed()) {
       petWin.webContents.send('pet:preview-hover', false);
     }
+    if (cmd.previewDrag && petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pet:preview-drag', false);
+    }
     if (cmd.previewHoverAnim && petWin && !petWin.isDestroyed()) {
       petWin.webContents.send('pet:preview-hover-anim', false);
     }
@@ -673,13 +708,9 @@ async function handleCommand(cmd) {
       petWin.webContents.send('pet:preview-state', null);
     }
     const panelImg =
-      panelWin && !panelWin.isDestroyed() && panelWin.isVisible()
-        ? await panelWin.webContents.capturePage()
-        : null;
+      panelWin && !panelWin.isDestroyed() && panelWin.isVisible() ? await panelWin.webContents.capturePage() : null;
     const chatImg =
-      chatWin && !chatWin.isDestroyed() && chatWin.isVisible()
-        ? await chatWin.webContents.capturePage()
-        : null;
+      chatWin && !chatWin.isDestroyed() && chatWin.isVisible() ? await chatWin.webContents.capturePage() : null;
     const saved = {};
     if (petImg) {
       const p = path.join(snapDir, safePetName);
@@ -709,7 +740,12 @@ function handleNotify(evt) {
   if (s?.notifications && !petWin?.isVisible() && Notification.isSupported()) {
     try {
       const n = new Notification({
-        title: evt.type === 'approval' ? 'Antigravity needs approval' : evt.type === 'error' ? 'Antigravity error' : 'Antigravity finished',
+        title:
+          evt.type === 'approval'
+            ? 'Antigravity needs approval'
+            : evt.type === 'error'
+              ? 'Antigravity error'
+              : 'Antigravity finished',
         body: evt.text || evt.title || '',
       });
       n.on('click', () => showPanel());
@@ -789,6 +825,6 @@ app.on('before-quit', async () => {
   }
 });
 
-app.on('window-all-closed', (e) => {
-  if (!isQuitting) e.preventDefault();
+app.on('window-all-closed', () => {
+  // Keep running in the system tray until explicit Quit.
 });

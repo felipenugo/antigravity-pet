@@ -1,8 +1,8 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import test from 'node:test';
 import { BUILTIN_PETS, listPets, resolvePetSprite } from '../src/main/pet-catalog.mjs';
 
 function makeTempDir() {
@@ -60,7 +60,10 @@ test('listPets discovers valid Codex v2 spritesheets and rejects path traversal'
     assert.equal(sparky.spriteVersion, 2);
     assert.equal(sparky.filePath, undefined, 'internal filePath must not leak');
 
-    assert.equal(pets.find((p) => p.id === 'codex:evil'), undefined);
+    assert.equal(
+      pets.find((p) => p.id === 'codex:evil'),
+      undefined,
+    );
     assert.equal(resolvePetSprite('codex:evil', { codexDir }), null);
 
     const resolved = resolvePetSprite('codex:sparky', { codexDir });

@@ -1,6 +1,6 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
 
-const app = new App({ name: 'Antigravity Pet', version: '2.6.1' }, {});
+const app = new App({ name: 'Antigravity Pet', version: '2.7.0' }, {});
 const root = document.getElementById('root');
 
 let latest = null;
@@ -103,9 +103,21 @@ function render() {
       el('div', { className: 'section-label', text: `Pending approval · ${first.toolName}` }),
       el('pre', { className: 'code', text: first.detail || first.label }),
       el('div', { className: 'btn-group' }, [
-        el('button', { className: 'allow-btn', text: 'Allow', onClick: () => call('pet_approve', { id: first.id, action: 'allow' }) }),
-        el('button', { className: 'secondary-btn', text: 'Always', onClick: () => call('pet_approve', { id: first.id, action: 'allow_session' }) }),
-        el('button', { className: 'deny-btn', text: 'Deny', onClick: () => call('pet_approve', { id: first.id, action: 'deny' }) }),
+        el('button', {
+          className: 'allow-btn',
+          text: 'Allow',
+          onClick: () => call('pet_approve', { id: first.id, action: 'allow' }),
+        }),
+        el('button', {
+          className: 'secondary-btn',
+          text: 'Always',
+          onClick: () => call('pet_approve', { id: first.id, action: 'allow_session' }),
+        }),
+        el('button', {
+          className: 'deny-btn',
+          text: 'Deny',
+          onClick: () => call('pet_approve', { id: first.id, action: 'deny' }),
+        }),
       ]),
     ]);
   }
@@ -114,41 +126,53 @@ function render() {
     el('div', { className: 'section-label', text: 'Pet & Controls' }),
     el('div', { className: 'control-row' }, [
       el('span', { className: 'muted', text: 'Companion' }),
-      el('div', { className: 'pill-group' }, pets.map((p) =>
-        el('button', {
-          className: `pill${settings.petId === p.id ? ' active' : ''}`,
-          text: p.name,
-          disabled: !online || busy ? 'disabled' : null,
-          onClick: () => call('pet_configure', { petId: p.id }),
-        }),
-      )),
+      el(
+        'div',
+        { className: 'pill-group' },
+        pets.map((p) =>
+          el('button', {
+            className: `pill${settings.petId === p.id ? ' active' : ''}`,
+            text: p.name,
+            disabled: !online || busy ? 'disabled' : null,
+            onClick: () => call('pet_configure', { petId: p.id }),
+          }),
+        ),
+      ),
     ]),
     el('div', { className: 'control-row' }, [
       el('span', { className: 'muted', text: 'Approval Gate' }),
-      el('div', { className: 'pill-group' }, ['auto', 'smart', 'all'].map((m) =>
-        el('button', {
-          className: `pill${settings.gateMode === m ? ' active' : ''}`,
-          text: m.charAt(0).toUpperCase() + m.slice(1),
-          disabled: !online || busy ? 'disabled' : null,
-          onClick: () => call('pet_configure', { gateMode: m }),
-        }),
-      )),
+      el(
+        'div',
+        { className: 'pill-group' },
+        ['auto', 'smart', 'all'].map((m) =>
+          el('button', {
+            className: `pill${settings.gateMode === m ? ' active' : ''}`,
+            text: m.charAt(0).toUpperCase() + m.slice(1),
+            disabled: !online || busy ? 'disabled' : null,
+            onClick: () => call('pet_configure', { gateMode: m }),
+          }),
+        ),
+      ),
     ]),
     el('div', { className: 'control-row' }, [
       el('span', { className: 'muted', text: 'Shortcut' }),
-      el('div', { className: 'pill-group' }, [
-        ['Alt+Shift+A', 'Alt+Shift+A'],
-        ['Ctrl+Alt+P', 'Ctrl+Alt+P'],
-        ['Alt+Shift+P', 'Alt+Shift+P'],
-        ['', 'Off'],
-      ].map(([val, label]) =>
-        el('button', {
-          className: `pill${(settings.shortcut ?? 'Alt+Shift+A') === val ? ' active' : ''}`,
-          text: label,
-          disabled: !online || busy ? 'disabled' : null,
-          onClick: () => call('pet_configure', { shortcut: val }),
-        }),
-      )),
+      el(
+        'div',
+        { className: 'pill-group' },
+        [
+          ['Alt+Shift+A', 'Alt+Shift+A'],
+          ['Ctrl+Alt+P', 'Ctrl+Alt+P'],
+          ['Alt+Shift+P', 'Alt+Shift+P'],
+          ['', 'Off'],
+        ].map(([val, label]) =>
+          el('button', {
+            className: `pill${(settings.shortcut ?? 'Alt+Shift+A') === val ? ' active' : ''}`,
+            text: label,
+            disabled: !online || busy ? 'disabled' : null,
+            onClick: () => call('pet_configure', { shortcut: val }),
+          }),
+        ),
+      ),
     ]),
     el('div', { className: 'control-row' }, [
       el('span', { className: 'muted', text: 'Sound Chimes' }),
@@ -166,19 +190,23 @@ function render() {
   if (sessions.length > 0) {
     sessionsCard = el('section', { className: 'card' }, [
       el('div', { className: 'section-label', text: 'Active Sessions' }),
-      ...sessions.slice(0, 5).map((s) =>
-        el('div', { className: 'session-item' }, [
-          el('span', { className: `dot ${s.status}` }),
-          el('div', { className: 'session-text' }, [
-            el('div', { className: 'session-title', text: s.title || 'Antigravity' }),
-            el('div', { className: 'muted-xs', text: s.statusText || s.status }),
+      ...sessions
+        .slice(0, 5)
+        .map((s) =>
+          el('div', { className: 'session-item' }, [
+            el('span', { className: `dot ${s.status}` }),
+            el('div', { className: 'session-text' }, [
+              el('div', { className: 'session-title', text: s.title || 'Antigravity' }),
+              el('div', { className: 'muted-xs', text: s.statusText || s.status }),
+            ]),
           ]),
-        ]),
-      ),
+        ),
     ]);
   }
 
-  const footer = notice ? el('div', { className: 'notice', text: notice }) : el('div', { className: 'hint', text: 'Tip: Type /pet in chat or press ' + shortcut + ' anywhere.' });
+  const footer = notice
+    ? el('div', { className: 'notice', text: notice })
+    : el('div', { className: 'hint', text: 'Tip: Type /pet in chat or press ' + shortcut + ' anywhere.' });
 
   root.append(header, primaryActions);
   if (approvalCard) root.append(approvalCard);

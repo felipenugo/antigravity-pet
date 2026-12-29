@@ -57,9 +57,14 @@ export function sanitizeArgs(value, depth = 0) {
   return out;
 }
 
-/** Turn an Antigravity tool call into a short label, a detail line and an icon category. */
+/**
+ * Turn an Antigravity tool call into a short label, a detail line and an icon category.
+ * @param {string} name
+ * @param {Record<string, any>} [args]
+ */
 export function summarizeTool(name, args = {}) {
   const toolName = String(name || 'tool');
+  /** @type {Record<string, any>} */
   const a = args && typeof args === 'object' ? args : {};
   const file = baseName(a.Path || a.TargetFile || a.AbsolutePath || '');
 
@@ -84,7 +89,11 @@ export function summarizeTool(name, args = {}) {
       };
     case 'read_file':
     case 'view_file':
-      return { label: file ? `Reading ${file}` : 'Reading a file', detail: a.Path || a.AbsolutePath || '', icon: 'search' };
+      return {
+        label: file ? `Reading ${file}` : 'Reading a file',
+        detail: a.Path || a.AbsolutePath || '',
+        icon: 'search',
+      };
     case 'search_web':
       return {
         label: a.query ? `Searching “${truncate(a.query, 30)}”` : 'Searching the web',
