@@ -18,6 +18,7 @@ let hideDockTimer = null;
 let previewHover = false;
 let previewStatusOverride = '';
 let lastServerState = null;
+let eventSource = null;
 
 function setDockVisible(visible) {
   const next = Boolean(visible);
@@ -32,7 +33,10 @@ function showDock() {
     clearTimeout(hideDockTimer);
     hideDockTimer = null;
   }
-  if (!dragging) setDockVisible(true);
+  if (!dragging) {
+    setDockVisible(true);
+    renderer.setHovered(true);
+  }
 }
 
 function scheduleHideDock() {
@@ -41,6 +45,7 @@ function scheduleHideDock() {
     hideDockTimer = null;
     if (!previewHover && !hit.matches(':hover') && !dock.matches(':hover')) {
       setDockVisible(false);
+      renderer.setHovered(false);
     }
   }, 180);
 }
@@ -121,6 +126,7 @@ hit.addEventListener('pointermove', (e) => {
       moved = true;
       hit.classList.add('dragging');
       setDockVisible(false);
+      renderer.setHovered(false);
     }
   }
   if (moved && (dx !== 0 || dy !== 0)) {
@@ -151,7 +157,8 @@ hit.addEventListener('contextmenu', (e) => {
 btnQChat.addEventListener('click', (e) => {
   e.stopPropagation();
   setDockVisible(false);
-  window.petApi?.openPanel('new-chat');
+  renderer.setHovered(false);
+  window.petApi?.openQuickChat();
 });
 
 btnQMute.addEventListener('click', async (e) => {
@@ -195,22 +202,27 @@ async function refreshPets() {
 }
 
 function connectEvents() {
-  const es = new EventSource(`${apiBase}/api/events?token=${encodeURIComponent(token)}`);
-  es.onmessage = (e) => {
+  eventSource?.close();
+  eventSource = new EventSource(`${apiBase}/api/events?token=${encodeURIComponent(token)}`);
+  eventSource.onmessage = (e) => {
     try {
       applyState(JSON.parse(e.data));
     } catch {
       // ignore
     }
   };
-  es.onerror = () => {
-    es.close();
+  eventSource.onerror = () => {
+    eventSource?.close();
     setTimeout(async () => {
       await refreshPets();
       connectEvents();
     }, 1800);
   };
 }
+
+window.addEventListener('beforeunload', () => {
+  eventSource?.close();
+});
 
 async function init() {
   const boot = await window.petApi?.getBootstrap();
@@ -219,6 +231,9 @@ async function init() {
   window.petApi?.onPreviewHover?.((on) => {
     previewHover = Boolean(on);
     setDockVisible(previewHover);
+  });
+  window.petApi?.onPreviewHoverAnim?.((on) => {
+    renderer.setHovered(Boolean(on));
   });
   window.petApi?.onPreviewState?.((st) => {
     previewStatusOverride = st?.status || '';

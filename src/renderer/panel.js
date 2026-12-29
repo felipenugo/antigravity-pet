@@ -14,6 +14,11 @@ const el = {
   viewMain: document.getElementById('view-main'),
   viewSettings: document.getElementById('view-settings'),
   tabs: document.getElementById('session-tabs'),
+  btnBarNew: document.getElementById('btn-bar-new'),
+  btnBarBrowse: document.getElementById('btn-bar-browse'),
+  chatPicker: document.getElementById('chat-picker'),
+  btnPickerClose: document.getElementById('btn-picker-close'),
+  pickerList: document.getElementById('picker-list'),
   approvalBox: document.getElementById('approval-box'),
   queuedBar: document.getElementById('queued-bar'),
   queuedText: document.getElementById('queued-text'),
@@ -50,10 +55,15 @@ let state = null;
 let petsCatalog = [];
 let selectedSessionId = '';
 let lastApprovalId = '';
+let lastTabsSig = '';
+let lastResponseSig = '';
+let lastActivitySig = '';
 let settingsOpen = false;
 let newChatMode = false;
+let pickerOpen = false;
 let skinGridBuilt = false;
 let toastTimer = null;
+let eventSource = null;
 
 function headers(json = false) {
   const h = { Authorization: `Bearer ${token}` };
@@ -98,6 +108,11 @@ function setSettingsView(open) {
   el.btnSettings.classList.toggle('active', settingsOpen);
 }
 
+function shortLabel(s, max = 18) {
+  const raw = String(s || 'chat').replace(/\s+/g, ' ').trim();
+  return raw.length > max ? `${raw.slice(0, max - 1)}…` : raw;
+}
+
 function syncComposerPlaceholder(active) {
   if (newChatMode) {
     el.followupBtn.title = 'Start new chat';
@@ -105,13 +120,25 @@ function syncComposerPlaceholder(active) {
     return;
   }
   const busy = active && ['thinking', 'working', 'approval'].includes(active.status) && !active.isDemo;
-  el.followupBtn.title = busy ? 'Queue follow-up' : 'Send';
-  el.followupInput.placeholder = busy ? 'Queue next prompt…' : 'Message Antigravity…';
+  if (busy) {
+    el.followupBtn.title = 'Queue follow-up';
+    el.followupInput.placeholder = `Queue in ${shortLabel(active.title, 18)}`;
+  } else if (active && !active.isDemo) {
+    el.followupBtn.title = 'Copy & open in Antigravity';
+    el.followupInput.placeholder = `Copy to paste in Antigravity (or + new)`;
+  } else {
+    el.followupBtn.title = 'Start new chat';
+    el.followupInput.placeholder = 'Start a new chat…';
+  }
 }
 
 function setNewChatMode(enabled) {
   newChatMode = Boolean(enabled);
-  if (newChatMode) setSettingsView(false);
+  if (newChatMode) {
+    setSettingsView(false);
+    setPickerOpen(false);
+  }
+  el.btnBarNew.classList.toggle('active', newChatMode);
   el.newChatBar.classList.toggle('hidden', !newChatMode);
   el.followupForm.classList.toggle('new-chat-mode', newChatMode);
   syncComposerPlaceholder(state ? pickSession(state) : null);
@@ -120,51 +147,62 @@ function setNewChatMode(enabled) {
   }
 }
 
-function escapeHtml(s) {
-  return String(s || '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+function setPickerOpen(open) {
+  pickerOpen = Boolean(open);
+  el.chatPicker.classList.toggle('hidden', !pickerOpen);
+  el.btnBarBrowse.classList.toggle('active', pickerOpen);
+  if (pickerOpen) loadConversationsPicker();
 }
 
-function renderMiniMarkdown(text) {
-  const escaped = escapeHtml(text);
-  const lines = escaped.split(/\r?\n/);
-  const parts = [];
-  let inList = false;
-
-  const fmtInline = (line) =>
-    line
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
-      if (inList) {
-        parts.push('</ul>');
-        inList = false;
-      }
-      continue;
-    }
-    if (line.startsWith('- ') || line.startsWith('* ')) {
-      if (!inList) {
-        parts.push('<ul>');
-        inList = true;
-      }
-      parts.push(`<li>${fmtInline(line.slice(2))}</li>`);
-    } else {
-      if (inList) {
-        parts.push('</ul>');
-        inList = false;
-      }
-      parts.push(`<p>${fmtInline(line)}</p>`);
-    }
+async function loadConversationsPicker() {
+  el.pickerList.innerHTML = '<div class="picker-empty">Loading…</div>';
+  const data = await safeFetchJson(`${apiBase}/api/conversations`, { headers: headers() });
+  if (!data) {
+    el.pickerList.innerHTML = '<div class="picker-empty">Could not load chats</div>';
+    return;
   }
-  if (inList) parts.push('</ul>');
-  return parts.join('');
+  el.pickerList.innerHTML = '';
+
+  const newBtn = document.createElement('button');
+  newBtn.type = 'button';
+  newBtn.className = 'picker-item new-item';
+  newBtn.innerHTML = '<span class="p-title">+ New chat</span>';
+  newBtn.addEventListener('click', () => {
+    setPickerOpen(false);
+    setNewChatMode(true);
+  });
+  el.pickerList.appendChild(newBtn);
+
+  const list = data.conversations || [];
+  if (list.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'picker-empty';
+    empty.textContent = data.available ? 'No recent conversations' : 'Open Antigravity to browse chats';
+    el.pickerList.appendChild(empty);
+    return;
+  }
+
+  for (const conv of list) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'picker-item';
+    const dotCls = conv.runState === 'RUN_STATE_RUNNING' ? 'working' : 'idle';
+    item.innerHTML = `<span class="tab-dot ${dotCls}"></span><span class="p-title">${window.escapeHtml(conv.title)}</span>`;
+    item.addEventListener('click', async () => {
+      const res = await safeFetchJson(`${apiBase}/api/sessions/select`, {
+        method: 'POST',
+        headers: headers(true),
+        body: JSON.stringify({ id: conv.id, title: conv.title, runState: conv.runState }),
+      });
+      if (res?.ok) {
+        selectedSessionId = conv.id;
+        setNewChatMode(false);
+        setPickerOpen(false);
+        showToast(`Selected: ${shortLabel(conv.title, 22)}`);
+      }
+    });
+    el.pickerList.appendChild(item);
+  }
 }
 
 function formatTokens(tokens) {
@@ -242,10 +280,10 @@ function renderApprovals(list) {
   el.approvalBox.classList.remove('hidden');
   el.approvalBox.innerHTML = `
     <div class="approval-head">
-      <span class="chip">${escapeHtml(first.toolName)}${first.isDemo ? ' · Demo' : ''}</span>
+      <span class="chip">${window.escapeHtml(first.toolName)}${first.isDemo ? ' · Demo' : ''}</span>
       <span class="approval-meta">${list.length > 1 ? `+${list.length - 1} waiting` : 'Needs approval'}</span>
     </div>
-    <div class="approval-detail">${escapeHtml(first.detail || first.label)}</div>
+    <div class="approval-detail">${window.escapeHtml(first.detail || first.label)}</div>
     <input id="deny-note" class="deny-note" type="text" placeholder="Optional note if denying…" />
     <div class="btn-row">
       <button type="button" class="btn btn-allow" data-action="allow">Allow</button>
@@ -293,18 +331,21 @@ function applyState(next) {
   if (tok) meta.push(tok);
   el.meta.textContent = meta.join(' · ');
 
-  // Session tabs
-  const sessions = next.sessions || [];
-  if (sessions.length > 1) {
-    el.tabs.classList.remove('hidden');
+  // Session tabs (memoized to avoid DOM thrashing on 25s heartbeat)
+  const sessions = (next.sessions || []).slice(0, 6);
+  const tabsSig = sessions.map((s) => `${s.id}:${s.status}:${s.title}:${active?.id === s.id ? 1 : 0}`).join('|');
+  if (tabsSig !== lastTabsSig) {
+    lastTabsSig = tabsSig;
     el.tabs.innerHTML = '';
-    for (const s of sessions.slice(0, 6)) {
+    for (const s of sessions) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = `session-tab${active && s.id === active.id ? ' active' : ''}`;
-      b.textContent = s.title || 'Chat';
+      b.innerHTML = `<span class="tab-dot ${window.escapeHtml(s.status)}"></span><span class="tab-label">${window.escapeHtml(s.title || 'Chat')}</span>`;
+      b.title = s.title || 'Chat';
       b.addEventListener('click', () => {
         selectedSessionId = s.id;
+        setNewChatMode(false);
         if (!s.acknowledged) {
           safeFetchJson(`${apiBase}/api/sessions/${encodeURIComponent(s.id)}/ack`, {
             method: 'POST',
@@ -315,8 +356,6 @@ function applyState(next) {
       });
       el.tabs.appendChild(b);
     }
-  } else {
-    el.tabs.classList.add('hidden');
   }
 
   renderApprovals(next.pendingApprovals || []);
@@ -329,43 +368,58 @@ function applyState(next) {
     el.queuedBar.classList.add('hidden');
   }
 
-  // Response / error / prompt
+  // Response / error / prompt (memoized so scroll position and text selection survive heartbeats)
   let hasContent = (next.pendingApprovals || []).length > 0;
+  let respLabel = '';
+  let respText = '';
+  let showCopy = false;
   if (active?.lastResponse) {
     hasContent = true;
-    el.responseCard.classList.remove('hidden');
-    el.responseLabel.textContent = 'Response';
-    el.responseBody.innerHTML = renderMiniMarkdown(active.lastResponse);
-    el.btnCopy.classList.remove('hidden');
+    respLabel = 'Response';
+    respText = active.lastResponse;
+    showCopy = true;
   } else if (active?.errorText) {
     hasContent = true;
-    el.responseCard.classList.remove('hidden');
-    el.responseLabel.textContent = 'Error';
-    el.responseBody.innerHTML = renderMiniMarkdown(active.errorText);
-    el.btnCopy.classList.add('hidden');
+    respLabel = 'Error';
+    respText = active.errorText;
   } else if (active?.lastPrompt) {
     hasContent = true;
+    respLabel = 'Prompt';
+    respText = active.lastPrompt;
+  }
+
+  if (respLabel) {
     el.responseCard.classList.remove('hidden');
-    el.responseLabel.textContent = 'Prompt';
-    el.responseBody.innerHTML = renderMiniMarkdown(active.lastPrompt);
-    el.btnCopy.classList.add('hidden');
+    el.responseLabel.textContent = respLabel;
+    el.btnCopy.classList.toggle('hidden', !showCopy);
+    const respSig = `${active?.id}:${respLabel}:${respText}`;
+    if (respSig !== lastResponseSig) {
+      lastResponseSig = respSig;
+      el.responseBody.innerHTML = window.renderMiniMarkdown(respText);
+    }
   } else {
+    lastResponseSig = '';
     el.responseCard.classList.add('hidden');
   }
 
-  // Tool steps
+  // Tool steps (memoized)
   const tools = active?.recentTools || [];
   if (tools.length > 0) {
     hasContent = true;
     el.activityCard.classList.remove('hidden');
     el.activityCount.textContent = String(tools.length);
-    el.activityList.innerHTML = tools
-      .slice(0, 8)
-      .map(
-        (t) => `<div class="activity-item"><span class="lbl">${escapeHtml(t.label)}</span><span class="st ${escapeHtml(t.status)}">${escapeHtml(t.status)}</span></div>`,
-      )
-      .join('');
+    const actSig = tools.slice(0, 8).map((t) => `${t.id}:${t.status}:${t.label}`).join('|');
+    if (actSig !== lastActivitySig) {
+      lastActivitySig = actSig;
+      el.activityList.innerHTML = tools
+        .slice(0, 8)
+        .map(
+          (t) => `<div class="activity-item"><span class="lbl">${window.escapeHtml(t.label)}</span><span class="st ${window.escapeHtml(t.status)}">${window.escapeHtml(t.status)}</span></div>`,
+        )
+        .join('');
+    }
   } else {
+    lastActivitySig = '';
     el.activityCard.classList.add('hidden');
   }
 
@@ -460,6 +514,9 @@ el.btnDemo.addEventListener('click', async () => {
 
 el.btnHide.addEventListener('click', () => window.petApi?.hidePet());
 el.btnCancelNewChat.addEventListener('click', () => setNewChatMode(false));
+el.btnBarNew.addEventListener('click', () => setNewChatMode(!newChatMode));
+el.btnBarBrowse.addEventListener('click', () => setPickerOpen(!pickerOpen));
+el.btnPickerClose.addEventListener('click', () => setPickerOpen(false));
 
 // Composer submit
 el.followupForm.addEventListener('submit', async (e) => {
@@ -492,9 +549,16 @@ el.followupForm.addEventListener('submit', async (e) => {
     body: JSON.stringify({ text, conversationId: active?.id }),
   });
   if (!data) return;
-  if (data.mode === 'queued') showToast('Queued for end of turn');
-  else if (data.mode === 'created_conversation') showToast('Started new chat');
-  else if (data.mode === 'clipboard') {
+  if (data.mode === 'queued') {
+    showToast('Queued for end of turn');
+  } else if (data.mode === 'created_conversation') {
+    if (data.conversationId) selectedSessionId = data.conversationId;
+    showToast('Started new chat');
+  } else if (data.mode === 'open_in_app') {
+    await window.petApi?.copyText(text);
+    await window.petApi?.focusAntigravity();
+    showToast('Copied — paste in Antigravity chat');
+  } else if (data.mode === 'clipboard') {
     await window.petApi?.copyText(text);
     await window.petApi?.focusAntigravity();
     showToast('Copied & opened Antigravity');
@@ -503,7 +567,8 @@ el.followupForm.addEventListener('submit', async (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (settingsOpen) setSettingsView(false);
+    if (pickerOpen) setPickerOpen(false);
+    else if (settingsOpen) setSettingsView(false);
     else if (newChatMode && el.followupInput.value.trim()) el.followupInput.value = '';
     else {
       setNewChatMode(false);
@@ -512,17 +577,22 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+window.addEventListener('beforeunload', () => {
+  eventSource?.close();
+});
+
 function connectEvents() {
-  const es = new EventSource(`${apiBase}/api/events?token=${encodeURIComponent(token)}`);
-  es.onmessage = (e) => {
+  eventSource?.close();
+  eventSource = new EventSource(`${apiBase}/api/events?token=${encodeURIComponent(token)}`);
+  eventSource.onmessage = (e) => {
     try {
       applyState(JSON.parse(e.data));
     } catch {
       // ignore
     }
   };
-  es.onerror = () => {
-    es.close();
+  eventSource.onerror = () => {
+    eventSource?.close();
     setTimeout(connectEvents, 1800);
   };
 }
@@ -547,8 +617,12 @@ async function init() {
   if (boot?.token) token = boot.token;
   if (boot?.initialMode) applyPanelMode(boot.initialMode);
   try {
-    const res = await fetch(`${apiBase}/api/pets`, { headers: headers() });
-    if (res.ok) petsCatalog = (await res.json()).pets || [];
+    const [petsRes, stateRes] = await Promise.all([
+      fetch(`${apiBase}/api/pets`, { headers: headers() }),
+      fetch(`${apiBase}/api/state`, { headers: headers() }),
+    ]);
+    if (petsRes.ok) petsCatalog = (await petsRes.json()).pets || [];
+    if (stateRes.ok) applyState(await stateRes.json());
   } catch {
     // ignore
   }

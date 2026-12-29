@@ -7,10 +7,11 @@ import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
 import { READ_ONLY_TOOLS, sanitizeArgs, summarizeTool } from './tools.mjs';
 import { extractToken, isAllowedHost, loadOrCreateToken, tokensEqual } from './auth.mjs';
+import { createConversation, getConversation, listConversations } from './antigravity-api.mjs';
 import { getConfigPath, getTokenPath, readJsonSafe, writeJsonAtomic } from './paths.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.0.3';
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.6.0';
 
 const LEGACY_PET_MAP = {
   astroneko: 'astro',
@@ -380,29 +381,12 @@ export function createPetServer(options = {}) {
   }
 
   async function refreshTitleFromAntigravity(session) {
-    if (!ls.address || !ls.csrfToken || session.isDemo || !fetchImpl) return;
-    try {
-      const res = await fetchImpl(`http://${ls.address}/product.v1.ConversationService/GetConversation`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Connect-Protocol-Version': '1',
-          'x-antigravity-csrf-token': ls.csrfToken,
-        },
-        body: JSON.stringify({ conversationId: session.id }),
-        signal: AbortSignal.timeout(2000),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      const conv = data?.conversation || data;
-      const title = conv?.annotations?.title || conv?.state?.summary || '';
-      if (title) {
-        session.title = oneLine(title, 64);
-        session.titleSource = 'antigravity';
-        broadcast();
-      }
-    } catch {
-      // Best effort only.
+    if (session.isDemo) return;
+    const conv = await getConversation(ls, { conversationId: session.id, fetchImpl });
+    if (conv?.title) {
+      session.title = oneLine(conv.title, 64);
+      session.titleSource = 'antigravity';
+      broadcast();
     }
   }
 
@@ -640,47 +624,21 @@ export function createPetServer(options = {}) {
   }
 
   async function createNewConversation(text) {
-    if (ls.address && ls.csrfToken && fetchImpl) {
-      const postCreate = async (includeProject) => {
-        const reqBody = { title: oneLine(text, 48), prompt: [{ text }] };
-        if (includeProject && ls.projectId && ls.projectId !== 'outside-of-project') {
-          reqBody.projectId = ls.projectId;
-        }
-        const res = await fetchImpl(`http://${ls.address}/product.v1.ConversationService/CreateConversation`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Connect-Protocol-Version': '1',
-            'x-antigravity-csrf-token': ls.csrfToken,
-          },
-          body: JSON.stringify(reqBody),
-          signal: AbortSignal.timeout(6000),
-        });
-        return { res, sentProject: Boolean(reqBody.projectId) };
-      };
-      try {
-        let { res, sentProject } = await postCreate(true);
-        if (!res.ok && sentProject) {
-          ({ res } = await postCreate(false));
-        }
-        if (res.ok) {
-          const data = await res.json();
-          const id = data?.conversation?.id || '';
-          if (id) {
-            const s = getSession(id);
-            s.title = oneLine(text, 64);
-            s.titleSource = 'prompt';
-            s.lastPrompt = text;
-            s.status = 'thinking';
-            s.statusText = 'Starting…';
-            touch(s);
-            broadcast();
-          }
-          return { ok: true, mode: 'created_conversation', conversationId: id };
-        }
-      } catch {
-        // fall back to clipboard
-      }
+    const result = await createConversation(ls, {
+      text,
+      title: oneLine(text, 48),
+      fetchImpl,
+    });
+    if (result.ok) {
+      const s = getSession(result.id);
+      s.title = oneLine(text, 64);
+      s.titleSource = 'prompt';
+      s.lastPrompt = text;
+      s.status = 'thinking';
+      s.statusText = 'Starting…';
+      touch(s);
+      broadcast();
+      return { ok: true, mode: 'created_conversation', conversationId: result.id };
     }
     return { ok: true, mode: 'clipboard', text };
   }
@@ -688,8 +646,9 @@ export function createPetServer(options = {}) {
   async function handleFollowUp(body) {
     const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 8000) : '';
     if (!text) return { ok: false, error: 'empty_prompt' };
+    const explicitId = typeof body?.conversationId === 'string' && body.conversationId ? body.conversationId : '';
     const target =
-      (body?.conversationId && sessions.get(String(body.conversationId))) ||
+      (explicitId && sessions.get(explicitId)) ||
       [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
 
     const busy = target && ['thinking', 'working', 'approval'].includes(target.status) && !target.isDemo;
@@ -698,6 +657,11 @@ export function createPetServer(options = {}) {
       touch(target);
       broadcast();
       return { ok: true, mode: 'queued', conversationId: target.id };
+    }
+
+    // Never silently redirect a message meant for an existing idle conversation into a new chat.
+    if (explicitId && sessions.has(explicitId) && !target?.isDemo) {
+      return { ok: true, mode: 'open_in_app', conversationId: explicitId, text };
     }
 
     return createNewConversation(text);
@@ -903,16 +867,42 @@ export function createPetServer(options = {}) {
       return sendJson(res, 200, { ok: true });
     }
 
+    if (method === 'GET' && pathname === '/api/conversations') {
+      const conversations = await listConversations(ls, { pageSize: 18, fetchImpl });
+      return sendJson(res, 200, {
+        ok: true,
+        available: Boolean(ls.address && ls.csrfToken),
+        conversations,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/sessions/select') {
+      const body = await readJsonBody(req);
+      const id = typeof body?.id === 'string' ? body.id.trim() : '';
+      if (!id || id.length > 128) return sendJson(res, 400, { ok: false, error: 'invalid_session_id' });
+      const s = getSession(id);
+      if (s.titleSource === 'none' && typeof body?.title === 'string' && body.title.trim()) {
+        s.title = oneLine(body.title, 64);
+        s.titleSource = 'antigravity';
+      }
+      if (body?.runState === 'RUN_STATE_RUNNING' && s.status === 'idle') {
+        s.status = 'working';
+        s.statusText = 'Running…';
+      }
+      touch(s);
+      broadcast();
+      return sendJson(res, 200, { ok: true, session: publicSession(s) });
+    }
+
     const sessionMatch = pathname.match(/^\/api\/sessions\/([^/]+)(\/ack)?$/);
     if (sessionMatch) {
       const id = decodeURIComponent(sessionMatch[1]);
-      const s = sessions.get(id);
-      if (!s) return sendJson(res, 404, { ok: false, error: 'session_not_found' });
       if (method === 'POST' && sessionMatch[2]) {
-        s.acknowledged = true;
-        broadcast();
+        if (!ackSession(id)) return sendJson(res, 404, { ok: false, error: 'session_not_found' });
         return sendJson(res, 200, { ok: true });
       }
+      const s = sessions.get(id);
+      if (!s) return sendJson(res, 404, { ok: false, error: 'session_not_found' });
       if (method === 'DELETE' && !sessionMatch[2]) {
         if ([...pendingApprovals.values()].some((a) => a.conversationId === id)) {
           return sendJson(res, 409, { ok: false, error: 'approval_pending' });
@@ -946,6 +936,8 @@ export function createPetServer(options = {}) {
       const body = await readJsonBody(req);
       const cmd = { type: 'snapshot', path: body?.path };
       if (body?.hover) cmd.hover = true;
+      if (body?.previewHoverAnim) cmd.previewHoverAnim = true;
+      if (body?.chatBubble) cmd.chatBubble = true;
       if (typeof body?.panelMode === 'string' && body.panelMode) cmd.panelMode = body.panelMode;
       if (typeof body?.previewStatus === 'string' && body.previewStatus) cmd.previewStatus = body.previewStatus;
       return sendJson(res, 200, await onCommand(cmd));

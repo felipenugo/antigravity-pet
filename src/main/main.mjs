@@ -27,6 +27,8 @@ const PET_W = 112; // 4px pad + 104px sprite + 4px pad
 const PET_H = 140; // 104px sprite + 4px bridge + 30px hover dock + 2px pad
 const PANEL_W = 344;
 const PANEL_H = 468;
+const CHAT_W = 292;
+const CHAT_H = 264;
 const GAP = 10;
 const PANEL_IDLE_DESTROY_MS = 45_000;
 const VALID_PANEL_MODES = new Set(['default', 'new-chat', 'settings']);
@@ -47,7 +49,9 @@ app.commandLine.appendSwitch('disable-background-networking');
 
 let petWin = null;
 let panelWin = null;
+let chatWin = null;
 let panelDestroyTimer = null;
+let chatDestroyTimer = null;
 let tray = null;
 let petServer = null;
 let isQuitting = false;
@@ -135,13 +139,11 @@ function schedulePanelDestroy() {
   }, PANEL_IDLE_DESTROY_MS);
 }
 
-function ensurePanelWin() {
-  if (panelWin && !panelWin.isDestroyed()) return panelWin;
-
-  panelWin = new BrowserWindow({
+function createPopupWindow(width, height, htmlRelPath) {
+  const win = new BrowserWindow({
     title: '',
-    width: PANEL_W,
-    height: PANEL_H,
+    width,
+    height,
     show: false,
     transparent: true,
     frame: false,
@@ -165,11 +167,116 @@ function ensurePanelWin() {
       spellcheck: false,
     },
   });
-  panelWin.removeMenu();
-  panelWin.setMenuBarVisibility(false);
-  panelWin.setAlwaysOnTop(true, 'screen-saver');
-  lockDownWebContents(panelWin);
-  panelWin.loadFile(path.resolve(__dirname, '../renderer/panel.html'));
+  win.removeMenu();
+  win.setMenuBarVisibility(false);
+  win.setAlwaysOnTop(true, 'screen-saver');
+  lockDownWebContents(win);
+  win.loadFile(path.resolve(__dirname, htmlRelPath));
+  return win;
+}
+
+function positionChatBubbleNextToPet() {
+  if (!petWin || petWin.isDestroyed() || !chatWin || chatWin.isDestroyed()) return;
+  const [px, py] = petWin.getPosition();
+  const display = screen.getDisplayNearestPoint({ x: px + PET_W / 2, y: py + PET_SPRITE / 2 }) || screen.getPrimaryDisplay();
+  const wa = display.workArea;
+
+  let x = px + PET_W / 2 - CHAT_W / 2;
+  x = Math.max(wa.x + 8, Math.min(wa.x + wa.width - CHAT_W - 8, x));
+
+  const spaceAbove = py - 6 - wa.y;
+  const spaceBelow = wa.y + wa.height - (py + PET_SPRITE + 8);
+  let y;
+  let tailSide = 'bottom';
+  if (spaceAbove >= CHAT_H || spaceAbove >= spaceBelow) {
+    y = py - CHAT_H - 6;
+    tailSide = 'bottom';
+  } else {
+    y = py + PET_SPRITE + 8;
+    tailSide = 'top';
+  }
+  y = Math.max(wa.y + 8, Math.min(wa.y + wa.height - CHAT_H - 8, y));
+  chatWin.setBounds({ x: Math.round(x), y: Math.round(y), width: CHAT_W, height: CHAT_H }, false);
+  if (!chatWin.webContents.isLoading()) {
+    chatWin.webContents.send('chat:tail', tailSide);
+  } else {
+    chatWin.webContents.once('did-finish-load', () => {
+      if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send('chat:tail', tailSide);
+    });
+  }
+}
+
+function cancelChatDestroyTimer() {
+  if (chatDestroyTimer) {
+    clearTimeout(chatDestroyTimer);
+    chatDestroyTimer = null;
+  }
+}
+
+function scheduleChatDestroy() {
+  cancelChatDestroyTimer();
+  chatDestroyTimer = setTimeout(() => {
+    chatDestroyTimer = null;
+    if (chatWin && !chatWin.isDestroyed() && !chatWin.isVisible()) {
+      chatWin.destroy();
+      chatWin = null;
+    }
+  }, PANEL_IDLE_DESTROY_MS);
+}
+
+function ensureChatWin() {
+  if (chatWin && !chatWin.isDestroyed()) return chatWin;
+  chatWin = createPopupWindow(CHAT_W, CHAT_H, '../renderer/chat.html');
+
+  chatWin.on('blur', () => {
+    if (!chatWin || chatWin.isDestroyed()) return;
+    const st = petServer?.getPublicState();
+    const busy = (st?.pendingApprovals?.length || 0) > 0 || ['thinking', 'working'].includes(st?.aggregate?.status);
+    if (!busy) {
+      chatWin.hide();
+      scheduleChatDestroy();
+    }
+  });
+
+  chatWin.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      hideChatBubble();
+    }
+  });
+
+  return chatWin;
+}
+
+function showChatBubble() {
+  hidePanel();
+  cancelChatDestroyTimer();
+  showPet();
+  const win = ensureChatWin();
+  positionChatBubbleNextToPet();
+  const open = () => {
+    if (!win.isDestroyed()) {
+      positionChatBubbleNextToPet();
+      win.show();
+      win.focus();
+      win.webContents.send('chat:open', {});
+    }
+  };
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', open);
+  else open();
+}
+
+function hideChatBubble() {
+  if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) {
+    chatWin.hide();
+    scheduleChatDestroy();
+  }
+}
+
+function ensurePanelWin() {
+  if (panelWin && !panelWin.isDestroyed()) return panelWin;
+
+  panelWin = createPopupWindow(PANEL_W, PANEL_H, '../renderer/panel.html');
 
   panelWin.on('blur', () => {
     const pending = petServer?.getPublicState()?.pendingApprovals?.length || 0;
@@ -199,6 +306,7 @@ function showPet() {
 
 function hidePet() {
   hidePanel();
+  hideChatBubble();
   if (petWin && !petWin.isDestroyed()) petWin.hide();
   refreshTray();
 }
@@ -216,6 +324,7 @@ function togglePet() {
 function showPanel(mode = 'default') {
   const safeMode = VALID_PANEL_MODES.has(mode) ? mode : 'default';
   currentPanelMode = safeMode;
+  hideChatBubble();
   cancelPanelDestroyTimer();
   showPet();
   const win = ensurePanelWin();
@@ -463,6 +572,7 @@ function registerIpc() {
     const next = clampPetPos(cx + (delta?.dx || 0), cy + (delta?.dy || 0));
     petWin.setBounds({ x: next.x, y: next.y, width: PET_W, height: PET_H }, false);
     if (panelWin?.isVisible()) positionPanelNextToPet();
+    if (chatWin?.isVisible()) positionChatBubbleNextToPet();
   });
 
   ipcMain.on('pet:drag-end', () => {
@@ -481,6 +591,14 @@ function registerIpc() {
     if (m === 'default' && Date.now() - lastPanelBlurAt < 250) return;
     showPanel(m);
   });
+  ipcMain.on('pet:open-quick-chat', () => {
+    if (chatWin && !chatWin.isDestroyed() && chatWin.isVisible()) {
+      hideChatBubble();
+      return;
+    }
+    showChatBubble();
+  });
+  ipcMain.on('pet:close-quick-chat', () => hideChatBubble());
   ipcMain.on('pet:set-hover-expanded', (_e, expanded) => applyPetShape(Boolean(expanded)));
   ipcMain.on('pet:close-panel', () => hidePanel());
   ipcMain.on('pet:hide-pet', () => hidePet());
@@ -528,9 +646,17 @@ async function handleCommand(cmd) {
       petWin.webContents.send('pet:preview-state', { status: cmd.previewStatus });
       await new Promise((r) => setTimeout(r, 220));
     }
+    if (cmd.previewHoverAnim && petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pet:preview-hover-anim', true);
+      await new Promise((r) => setTimeout(r, 160));
+    }
     if (cmd.hover && petWin && !petWin.isDestroyed()) {
       petWin.webContents.send('pet:preview-hover', true);
       await new Promise((r) => setTimeout(r, 180));
+    }
+    if (cmd.chatBubble) {
+      showChatBubble();
+      await new Promise((r) => setTimeout(r, 280));
     }
     if (cmd.panelMode) {
       showPanel(cmd.panelMode);
@@ -540,12 +666,19 @@ async function handleCommand(cmd) {
     if (cmd.hover && petWin && !petWin.isDestroyed()) {
       petWin.webContents.send('pet:preview-hover', false);
     }
+    if (cmd.previewHoverAnim && petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pet:preview-hover-anim', false);
+    }
     if (cmd.previewStatus && petWin && !petWin.isDestroyed()) {
       petWin.webContents.send('pet:preview-state', null);
     }
     const panelImg =
       panelWin && !panelWin.isDestroyed() && panelWin.isVisible()
         ? await panelWin.webContents.capturePage()
+        : null;
+    const chatImg =
+      chatWin && !chatWin.isDestroyed() && chatWin.isVisible()
+        ? await chatWin.webContents.capturePage()
         : null;
     const saved = {};
     if (petImg) {
@@ -557,6 +690,11 @@ async function handleCommand(cmd) {
       const p = path.join(snapDir, 'panel.png');
       fs.writeFileSync(p, panelImg.toPNG());
       saved.panel = p;
+    }
+    if (chatImg) {
+      const p = path.join(snapDir, 'chat.png');
+      fs.writeFileSync(p, chatImg.toPNG());
+      saved.chat = p;
     }
     return { ok: true, saved, bounds: petWin?.getBounds() };
   }
@@ -633,12 +771,14 @@ app.whenReady().then(async () => {
 
 app.on('will-quit', () => {
   cancelPanelDestroyTimer();
+  cancelChatDestroyTimer();
   globalShortcut.unregisterAll();
 });
 
 app.on('before-quit', async () => {
   isQuitting = true;
   cancelPanelDestroyTimer();
+  cancelChatDestroyTimer();
   if (petServer) {
     try {
       await petServer.stop();

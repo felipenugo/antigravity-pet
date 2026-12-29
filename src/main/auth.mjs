@@ -23,15 +23,6 @@ export function loadOrCreateToken(tokenPath) {
   return token;
 }
 
-export function readToken(tokenPath) {
-  try {
-    const value = fs.readFileSync(tokenPath, 'utf8').trim();
-    return TOKEN_RE.test(value) ? value : '';
-  } catch {
-    return '';
-  }
-}
-
 export function tokensEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   const bufA = Buffer.from(a);
