@@ -707,3 +707,127 @@ test('idle existing session never silently spawns a new chat; /api/conversations
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('reconcileStaleSessions resets stuck thinking session via GetConversation and preserves running/approval sessions', async () => {
+  const dir = makeTempDir();
+  const states = {
+    'c-stuck': 'RUN_STATE_IDLE',
+    'c-live': 'RUN_STATE_RUNNING',
+    'c-appr': 'RUN_STATE_IDLE',
+  };
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    staleCheckMs: 30,
+    staleActiveMs: 10_000,
+    initialLsEnv: { address: 'localhost:63889', csrfToken: 'tok-reconcile' },
+    fetch: async (_url, opts) => {
+      const body = JSON.parse(String(opts?.body || '{}'));
+      const runState = states[body.conversationId] || 'RUN_STATE_IDLE';
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ conversation: { id: body.conversationId, state: { runState } } }),
+      };
+    },
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
+
+  try {
+    srv.updateSettings({ gateMode: 'all' });
+    for (const id of ['c-stuck', 'c-live', 'c-appr']) {
+      await reqJson(`${base}/api/hook`, {
+        method: 'POST',
+        token: tok,
+        body: { eventName: 'PreInvocation', payload: { conversationId: id, invocationNum: 0 } },
+      });
+    }
+    const apprReq = reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreToolUse',
+        payload: { conversationId: 'c-appr', toolCall: { id: 't1', name: 'run_command' } },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 60));
+
+    const changed = await srv.reconcileStaleSessions();
+    assert.equal(changed, true);
+
+    const byId = Object.fromEntries(srv.getPublicState().sessions.map((s) => [s.id, s]));
+    assert.equal(byId['c-stuck'].status, 'idle');
+    assert.equal(byId['c-stuck'].statusText, 'Ready');
+    assert.equal(byId['c-live'].status, 'thinking');
+    assert.equal(byId['c-appr'].status, 'approval');
+
+    const pendingId = srv.getPublicState().pendingApprovals[0].id;
+    srv.resolveApproval(pendingId, 'allow');
+    await apprReq;
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('reconcileStaleSessions falls back to staleActiveMs timeout when ls is unavailable', async () => {
+  const dir = makeTempDir();
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    staleCheckMs: 1000,
+    staleActiveMs: 40,
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
+
+  try {
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: { eventName: 'PreInvocation', payload: { conversationId: 'c-offline', invocationNum: 0 } },
+    });
+    assert.equal(srv.getPublicState().sessions[0].status, 'thinking');
+    await new Promise((r) => setTimeout(r, 70));
+
+    const changed = await srv.reconcileStaleSessions();
+    assert.equal(changed, true);
+    assert.equal(srv.getPublicState().sessions[0].status, 'idle');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('POST /api/quit requires auth and forwards restart flag to onCommand', async () => {
+  const dir = makeTempDir();
+  /** @type {any[]} */
+  const commands = [];
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    onCommand: async (cmd) => {
+      commands.push(cmd);
+      return { ok: true };
+    },
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const unauth = await reqJson(`${base}/api/quit`, { method: 'POST', body: { restart: true } });
+    assert.equal(unauth.status, 401);
+    const ok = await reqJson(`${base}/api/quit`, { method: 'POST', token: srv.token, body: { restart: true } });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(commands, [{ type: 'quit', restart: true }]);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

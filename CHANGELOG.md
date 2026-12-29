@@ -3,6 +3,13 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.9.1] - 2026-12-29
+
+### Fixed
+
+- **Recover stuck `thinking` / `working` sessions:** the 25s heartbeat now calls `reconcileStaleSessions()` to query Antigravity's `GetConversation` API after 45s of inactivity (or reset to `idle` after 5 minutes when the API is unavailable) whenever a `Stop` hook is missed, leaving actively running turns and pending approvals untouched.
+- **Clean daemon upgrades & restarts:** added authenticated `POST /api/quit` (preserving auto-launch when `restart: true`) and `antigravity-pet restart`, and updated `setup` / `npx` to gracefully restart an already-running pet daemon so older processes never keep trying to load moved renderer paths.
+
 ## [2.9.0] - 2026-12-29
 
 ### Changed

@@ -13,7 +13,7 @@ import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.9.0';
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.9.1';
 
 export const DEFAULT_PORT = 47821;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 285_000;
@@ -22,6 +22,8 @@ export const MAX_SESSIONS = 12;
 export const MAX_RESPONSE_CHARS = 20_000;
 export const SLEEP_AFTER_MS = 10 * 60 * 1000;
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+export const STALE_CHECK_MS = 45_000;
+export const STALE_ACTIVE_MS = 5 * 60 * 1000;
 
 export { DEFAULT_SETTINGS, READ_ONLY_TOOLS, summarizeTool, VALID_GATE_MODES };
 
@@ -133,6 +135,8 @@ export function createPetServer(options = {}) {
   const tokenPath = options.tokenPath || getTokenPath();
   const token = options.token || loadOrCreateToken(tokenPath);
   const approvalTimeoutMs = options.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
+  const staleCheckMs = options.staleCheckMs ?? STALE_CHECK_MS;
+  const staleActiveMs = options.staleActiveMs ?? STALE_ACTIVE_MS;
   const focusFn = options.focusWindow || focusAntigravityWindow;
   const onSettingsChange = options.onSettingsChange || (() => {});
   const onCommand = options.onCommand || (async () => ({ ok: false, error: 'unsupported' }));
@@ -208,6 +212,52 @@ export function createPetServer(options = {}) {
         if (sessions.size <= MAX_SESSIONS) break;
         if (!hasPending(s.id)) sessions.delete(s.id);
       }
+    }
+  }
+
+  let reconcilingStale = false;
+
+  async function reconcileStaleSessions() {
+    if (reconcilingStale) return false;
+    reconcilingStale = true;
+    let changed = false;
+    const hasPending = (id) => [...pendingApprovals.values()].some((a) => a.conversationId === id);
+    try {
+      const minAge = Math.min(staleCheckMs, staleActiveMs);
+      for (const s of [...sessions.values()]) {
+        if (s.isDemo || !['thinking', 'working'].includes(s.status) || hasPending(s.id)) continue;
+        const snapUpdatedAt = s.updatedAt;
+        const age = Date.now() - snapUpdatedAt;
+        if (age < minAge) continue;
+
+        if (ls.address && ls.csrfToken && age >= staleCheckMs) {
+          const conv = await getConversation(ls, { conversationId: s.id, fetchImpl });
+          if (s.updatedAt !== snapUpdatedAt || !['thinking', 'working'].includes(s.status) || hasPending(s.id)) {
+            continue;
+          }
+          if (conv?.runState === 'RUN_STATE_RUNNING') continue;
+          if (conv?.runState) {
+            s.status = 'idle';
+            s.statusText = 'Ready';
+            s.currentTool = null;
+            s.acknowledged = true;
+            changed = true;
+            continue;
+          }
+        }
+
+        if (age >= staleActiveMs) {
+          s.status = 'idle';
+          s.statusText = 'Ready';
+          s.currentTool = null;
+          s.acknowledged = true;
+          changed = true;
+        }
+      }
+      if (changed) broadcast();
+      return changed;
+    } finally {
+      reconcilingStale = false;
     }
   }
 
@@ -821,6 +871,11 @@ export function createPetServer(options = {}) {
       return sendJson(res, 200, await onCommand({ type: 'window', action }));
     }
 
+    if (method === 'POST' && pathname === '/api/quit') {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, await onCommand({ type: 'quit', restart: Boolean(body?.restart) }));
+    }
+
     if (method === 'POST' && pathname === '/api/snapshot') {
       const body = await readJsonBody(req);
       const cmd = { type: 'snapshot', path: body?.path };
@@ -859,6 +914,7 @@ export function createPetServer(options = {}) {
   });
 
   const heartbeat = setInterval(() => {
+    void reconcileStaleSessions().catch(() => {});
     pruneSessions();
     broadcast(); // lets the UI age out "done" bubbles and enter sleep mode
     for (const res of sseClients) {
@@ -947,6 +1003,7 @@ export function createPetServer(options = {}) {
     resolveApproval,
     ackAll,
     ackSession,
+    reconcileStaleSessions,
     getPort: () => boundPort,
   };
 }

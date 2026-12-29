@@ -551,6 +551,12 @@ function registerIpc() {
 }
 
 async function handleCommand(cmd) {
+  if (cmd?.type === 'quit') {
+    if (!cmd.restart) petServer?.updateSettings({ lastQuitAt: Date.now() });
+    isQuitting = true;
+    setImmediate(() => app.quit());
+    return { ok: true };
+  }
   if (cmd?.type === 'window') {
     if (cmd.action === 'show') {
       showPet();

@@ -201,6 +201,12 @@ async function cmdSetup(extraArgs = []) {
   await cmdInstall(appRoot);
 
   if (!noStart) {
+    try {
+      const health = await fetch(`${apiBase}/api/health`, { signal: AbortSignal.timeout(1000) });
+      if (health.ok) await stopRunningPet({ restart: true });
+    } catch {
+      // daemon not running
+    }
     await cmdStart(['--detached'], appRoot);
   }
   console.log('Ready! Press Alt+Shift+A anytime to show/hide, or type /pet inside Antigravity.');
@@ -282,6 +288,33 @@ async function cmdDemo() {
   }
 }
 
+async function stopRunningPet({ restart = true } = {}) {
+  try {
+    await fetch(`${apiBase}/api/quit`, {
+      method: 'POST',
+      headers: authHeaders(true),
+      body: JSON.stringify({ restart }),
+      signal: AbortSignal.timeout(1500),
+    });
+  } catch {
+    return;
+  }
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 200));
+    try {
+      await fetch(`${apiBase}/api/health`, { signal: AbortSignal.timeout(400) });
+    } catch {
+      return;
+    }
+  }
+}
+
+async function cmdRestart(extraArgs = [], appRoot = repoRoot) {
+  await stopRunningPet({ restart: true });
+  await cmdStart(['--detached', ...extraArgs], appRoot);
+}
+
 async function cmdStart(extraArgs = [], appRoot = repoRoot) {
   const electronExe = getElectronExecutable(appRoot);
   if (!electronExe) {
@@ -314,6 +347,7 @@ Usage:
 Commands:
   setup [--no-start]            Install deps, register plugin, and launch pet
   start [--demo] [--detached]   Launch the floating desktop companion
+  restart                       Gracefully restart the running floating companion
   show | hide | toggle          Control floating pet visibility
   install                       Install/update plugin in ~/.gemini/config/plugins/antigravity-pet
   uninstall [--purge]           Remove the installed plugin (--purge also removes ~/.antigravity-pet/app)
@@ -358,6 +392,9 @@ switch (command) {
     break;
   case 'start':
     await cmdStart(rest);
+    break;
+  case 'restart':
+    await cmdRestart(rest);
     break;
   case 'help':
   case '--help':
