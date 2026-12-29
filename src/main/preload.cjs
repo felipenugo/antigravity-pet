@@ -22,4 +22,9 @@ contextBridge.exposeInMainWorld('petApi', {
     ipcRenderer.on('pet:preview-hover', fn);
     return () => ipcRenderer.removeListener('pet:preview-hover', fn);
   },
+  onPreviewState: (cb) => {
+    const fn = (_e, st) => cb(st || null);
+    ipcRenderer.on('pet:preview-state', fn);
+    return () => ipcRenderer.removeListener('pet:preview-state', fn);
+  },
 });

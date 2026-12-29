@@ -55,6 +55,7 @@ let currentPort = Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
 let registeredShortcut = '';
 let lastPanelBlurAt = 0;
 let petHoverExpanded = false;
+let currentPanelMode = 'default';
 
 function applyPetShape(expanded) {
   const next = Boolean(expanded);
@@ -214,6 +215,7 @@ function togglePet() {
 
 function showPanel(mode = 'default') {
   const safeMode = VALID_PANEL_MODES.has(mode) ? mode : 'default';
+  currentPanelMode = safeMode;
   cancelPanelDestroyTimer();
   showPet();
   const win = ensurePanelWin();
@@ -452,6 +454,7 @@ function registerIpc() {
   ipcMain.handle('pet:bootstrap', () => ({
     port: currentPort,
     token: petServer?.token || '',
+    initialMode: currentPanelMode,
   }));
 
   ipcMain.on('pet:drag-move', (_event, delta) => {
@@ -482,7 +485,10 @@ function registerIpc() {
   ipcMain.on('pet:close-panel', () => hidePanel());
   ipcMain.on('pet:hide-pet', () => hidePet());
 
-  ipcMain.handle('pet:focus-antigravity', async () => focusAntigravityWindow());
+  ipcMain.handle('pet:focus-antigravity', async () => {
+    petServer?.ackAll?.();
+    return focusAntigravityWindow();
+  });
   ipcMain.handle('pet:copy-text', (_e, text) => {
     clipboard.writeText(String(text || ''));
     return true;
@@ -518,6 +524,10 @@ async function handleCommand(cmd) {
       }
       safePetName = base;
     }
+    if (cmd.previewStatus && petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pet:preview-state', { status: cmd.previewStatus });
+      await new Promise((r) => setTimeout(r, 220));
+    }
     if (cmd.hover && petWin && !petWin.isDestroyed()) {
       petWin.webContents.send('pet:preview-hover', true);
       await new Promise((r) => setTimeout(r, 180));
@@ -529,6 +539,9 @@ async function handleCommand(cmd) {
     const petImg = petWin && !petWin.isDestroyed() ? await petWin.webContents.capturePage() : null;
     if (cmd.hover && petWin && !petWin.isDestroyed()) {
       petWin.webContents.send('pet:preview-hover', false);
+    }
+    if (cmd.previewStatus && petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pet:preview-state', null);
     }
     const panelImg =
       panelWin && !panelWin.isDestroyed() && panelWin.isVisible()
@@ -585,6 +598,11 @@ app.whenReady().then(async () => {
 
   petServer = createPetServer({
     port: currentPort,
+    initialLsEnv: {
+      address: process.env.ANTIGRAVITY_LS_ADDRESS || '',
+      csrfToken: process.env.ANTIGRAVITY_CSRF_TOKEN || '',
+      projectId: process.env.ANTIGRAVITY_PROJECT_ID || '',
+    },
     getPets: () => listPets(),
     getPetSprite: (petId) => resolvePetSprite(petId),
     onCommand: handleCommand,

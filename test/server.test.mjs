@@ -549,3 +549,71 @@ test('POST /api/new-chat creates a new conversation even while another session i
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('POST /api/ls-env enforces loopback and /api/new-chat strips outside-of-project + retries without projectId', async () => {
+  const dir = makeTempDir();
+  const seenBodies = [];
+  let attempt = 0;
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    fetch: async (_url, init) => {
+      const b = JSON.parse(init.body);
+      seenBodies.push(b);
+      attempt += 1;
+      if (b.projectId === 'bad-proj') {
+        return { ok: false, status: 400, json: async () => ({ error: 'invalid_project' }) };
+      }
+      return { ok: true, json: async () => ({ conversation: { id: `conv-retry-${attempt}` } }) };
+    },
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
+
+  try {
+    // Rejects non-loopback address
+    const bad = await reqJson(`${base}/api/ls-env`, {
+      method: 'POST',
+      token: tok,
+      body: { address: 'evil.example.com:443', csrfToken: 'x' },
+    });
+    assert.equal(bad.status, 200);
+    assert.equal(bad.json.hasConversationApi, false);
+
+    // Accepts loopback and strips outside-of-project
+    const ok1 = await reqJson(`${base}/api/ls-env`, {
+      method: 'POST',
+      token: tok,
+      body: { address: 'localhost:63888', csrfToken: 'secret-1', projectId: 'outside-of-project' },
+    });
+    assert.equal(ok1.json.hasConversationApi, true);
+
+    const r1 = await reqJson(`${base}/api/new-chat`, {
+      method: 'POST',
+      token: tok,
+      body: { text: 'Hello world' },
+    });
+    assert.equal(r1.json.mode, 'created_conversation');
+    assert.equal('projectId' in seenBodies[0], false);
+
+    // Retries once without projectId when CreateConversation returns 400
+    await reqJson(`${base}/api/ls-env`, {
+      method: 'POST',
+      token: tok,
+      body: { address: 'localhost:63888', csrfToken: 'secret-1', projectId: 'bad-proj' },
+    });
+    const r2 = await reqJson(`${base}/api/new-chat`, {
+      method: 'POST',
+      token: tok,
+      body: { text: 'Retry chat' },
+    });
+    assert.equal(r2.json.mode, 'created_conversation');
+    assert.equal(seenBodies[1].projectId, 'bad-proj');
+    assert.equal('projectId' in seenBodies[2], false);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
