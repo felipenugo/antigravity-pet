@@ -1,8 +1,7 @@
 ---
-
 name: Feature Request
 about: Suggest a new feature, pet skin, or improvement
-title: "feat: "
+title: 'feat: '
 labels: enhancement
 ---
 

@@ -1,23 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import esbuild from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const entry = path.join(root, 'mcp-app/src/panel.js');
 const outHtml = path.join(root, 'mcp/app.html');
 
-const bundle = await esbuild.build({
-  entryPoints: [entry],
-  bundle: true,
-  write: false,
+const bundle = await Bun.build({
+  entrypoints: [entry],
+  target: 'browser',
   format: 'iife',
-  target: ['es2022'],
   minify: true,
 });
 
-const js = bundle.outputFiles[0].text.replace(/<\/script>/gi, '<\\/script>');
+if (!bundle.success) {
+  for (const log of bundle.logs) console.error(log);
+  process.exit(1);
+}
+
+const js = (await bundle.outputs[0].text()).replace(/<\/script>/gi, '<\\/script>');
 
 const css = `
   :root { color-scheme: dark light; }

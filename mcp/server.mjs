@@ -15,7 +15,7 @@ const APP_HTML_PATH = process.env.ANTIGRAVITY_PET_APP_HTML || path.join(__dirnam
 const PORT = Number(process.env.ANTIGRAVITY_PET_PORT || 47821);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const DATA_DIR = process.env.ANTIGRAVITY_PET_HOME || path.join(os.homedir(), '.antigravity-pet');
-const PLUGIN_VERSION = readJson(path.join(__dirname, '..', 'plugin.json'))?.version || '2.7.0';
+const PLUGIN_VERSION = readJson(path.join(__dirname, '..', 'plugin.json'))?.version || '2.8.0';
 
 function readJson(file) {
   try {
@@ -100,7 +100,11 @@ function tryLaunchPet() {
     !fs.existsSync(info.electronPath) ||
     !fs.existsSync(path.join(info.appPath, 'package.json'))
   ) {
-    return { ok: false, error: 'Pet install info invalid or missing. Start it once via `node bin/cli.mjs start`.' };
+    return {
+      ok: false,
+      error:
+        'Floating pet is not set up yet. Run `npx -y github:felipenugo/antigravity-pet` once to install and launch it.',
+    };
   }
   const child = spawn(info.electronPath, [info.appPath], {
     detached: true,

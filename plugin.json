@@ -2,9 +2,10 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "antigravity-pet",
   "displayName": "Antigravity Pet",
-  "version": "2.7.0",
-  "description": "Calm pixel-art floating desktop companion with global shortcut, Antigravity sidebar panel, /pet command, Codex spritesheet support, and inline tool approvals.",
+  "version": "2.8.0",
+  "description": "Calm pixel-art floating desktop companion for Google Antigravity with live action animations, hover quick-actions, comic bubble chat, global shortcut, sidebar control center, and Codex spritesheet support.",
   "logo": "assets/logo.svg",
+  "homepage": "https://github.com/felipenugo/antigravity-pet",
   "suggestedPrompts": [
     "Toggle my floating Antigravity Pet",
     "Open the Antigravity Pet control panel",

@@ -1,5 +1,4 @@
 ---
-
 name: antigravity-pet
 description: Launch, inspect, configure, or demo the floating Antigravity Pet desktop companion. Use when the user asks about their floating mascot, Astro-Neko, Nova Fox, Byte Owl, pet status, keyboard shortcut, Codex pet support, approval gate mode, or running the pet demo.
 ---

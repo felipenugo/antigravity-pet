@@ -27,7 +27,11 @@ body {
   height: 468px;
   background: transparent;
   overflow: hidden;
-  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family:
+    'Segoe UI',
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
   color: var(--text);
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
@@ -391,7 +395,7 @@ body {
 }
 
 .approval-detail {
-  font-family: "Cascadia Code", Consolas, monospace;
+  font-family: 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
   line-height: 1.42;
   color: #fff6df;
@@ -542,7 +546,7 @@ body {
   border-radius: 99px;
 }
 .md-body code {
-  font-family: "Cascadia Code", Consolas, monospace;
+  font-family: 'Cascadia Code', Consolas, monospace;
   font-size: 10.5px;
   background: rgba(255, 255, 255, 0.08);
   padding: 1px 4px;
@@ -915,7 +919,7 @@ body {
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-2);
-  font-family: "Cascadia Code", Consolas, monospace;
+  font-family: 'Cascadia Code', Consolas, monospace;
   font-size: 10.5px;
   padding: 6px 8px;
   border-radius: 8px;
@@ -958,7 +962,7 @@ body {
   cursor: pointer;
   transition: background 0.16s;
 }
-.toggle[aria-pressed="true"] {
+.toggle[aria-pressed='true'] {
   background: var(--blue);
 }
 .toggle .knob {
@@ -971,7 +975,7 @@ body {
   background: #ffffff;
   transition: transform 0.16s;
 }
-.toggle[aria-pressed="true"] .knob {
+.toggle[aria-pressed='true'] .knob {
   transform: translateX(13px);
 }
 

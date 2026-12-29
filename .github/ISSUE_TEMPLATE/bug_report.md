@@ -1,8 +1,7 @@
 ---
-
 name: Bug Report
 about: Report a bug in Antigravity Pet
-title: "fix: "
+title: 'fix: '
 labels: bug
 ---
 

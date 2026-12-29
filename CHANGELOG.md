@@ -3,6 +3,18 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.8.0] - 2026-12-29
+
+### Added
+
+- **Google Antigravity Marketplace readiness:** added `SECURITY.md`, zero-dependency `scripts/validate-plugin.mjs` (`npm run validate-plugin`), `homepage` in `plugin.json`, ~10% transparent safe margin & border on `assets/logo.svg`, and `README.md`/`LICENSE` in installed plugin bundle.
+- **`uninstall --purge`** in `bin/cli.mjs` to cleanly remove `~/.antigravity-pet/app` and `install.json` alongside the plugin folder.
+
+### Changed
+
+- **Bun dev toolchain:** adopted Bun (`bun build`, `bun lint`, `bun fmt`, and typechecking) for development and CI while keeping end-user installation and runtime 100% Node-only with zero external dependencies.
+- Hardened `maybeAutoLaunch()` in `scripts/hook-bridge.mjs` to verify the `electron` binary name and `package.json` before spawning, cleaned up `skills/*/SKILL.md` frontmatter, and added offline setup hint inside the MCP App control center.
+
 ## [2.7.0] - 2026-12-29
 
 ### Added

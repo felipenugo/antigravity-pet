@@ -1,0 +1,15 @@
+[fmt]
+printWidth = 120
+tabWidth = 2
+useTabs = false
+semi = true
+singleQuote = true
+trailingComma = "all"
+endOfLine = "lf"
+ignorePatterns = ["node_modules/**", "mcp/app.html", "package-lock.json", "docs/**", ".snapshots/**"]
+
+[lint]
+ignorePatterns = ["node_modules/**", "mcp/app.html", "docs/**", ".snapshots/**"]
+
+[lint.rules]
+no-unused-vars = "warn"
