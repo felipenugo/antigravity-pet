@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dirs = ['bin', 'src', 'plugin', 'scripts', 'test', 'mcp-app', 'design-studio'];
+const dirs = ['bin', 'src', 'mcp', 'scripts', 'test', 'mcp-app', 'design-studio'];
 const exts = new Set(['.js', '.mjs', '.cjs']);
 const skip = new Set(['node_modules', '.git', 'dist']);
 

@@ -1,7 +1,7 @@
 {
   "name": "antigravity-pet",
-  "version": "2.1.0",
-  "description": "Free, open-source floating desktop companion & native Antigravity plugin with live status, inline tool approvals, response previews, and follow-up prompt queueing.",
+  "version": "2.2.0",
+  "description": "Open-source floating pixel-art companion & native Antigravity plugin with live status, inline tool approvals, global shortcut, sidebar MCP App, and /pet command.",
   "type": "module",
   "main": "src/main/main.mjs",
   "bin": {

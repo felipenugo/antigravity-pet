@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createPetServer } from '../src/main/server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const mcpServerPath = path.resolve(__dirname, '../plugin/mcp/server.mjs');
+const mcpServerPath = path.resolve(__dirname, '../mcp/server.mjs');
 
 function createClient(env) {
   const child = spawn(process.execPath, [mcpServerPath], {

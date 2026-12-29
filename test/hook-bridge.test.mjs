@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createPetServer } from '../src/main/server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const bridgePath = path.resolve(__dirname, '../plugin/scripts/hook-bridge.mjs');
+const bridgePath = path.resolve(__dirname, '../scripts/hook-bridge.mjs');
 
 function runBridge(eventName, stdinObj, envOverrides = {}) {
   return new Promise((resolve, reject) => {

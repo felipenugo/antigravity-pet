@@ -1,188 +1,104 @@
-# Antigravity Pet
+# antigravity-pet
 
-> A **€0, open-source** calm pixel-art floating desktop companion & native **Google Antigravity** plugin — designed to sit cleanly right beside Codex's pet (even at `y = 0` at the top of your screen), toggle from anywhere with **`Alt+Shift+A`**, live inside Antigravity's sidebar and **`/pet`** command, approve/deny tools inline, preview responses with safe Markdown, and queue follow-up prompts.
-
-![License](https://img.shields.io/badge/license-MIT-6be7ff)
-![Cost](https://img.shields.io/badge/budget-%E2%82%AC0%20free-34d399)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-a78bfa)
-![Version](https://img.shields.io/badge/version-2.1.0-fbbc05)
+Calm pixel-art floating desktop companion and native plugin for **Google Antigravity** — sits right beside Codex's pet, toggles with `Alt+Shift+A`, lives in Antigravity's sidebar and `/pet` command, and lets you approve tools, preview responses, and queue follow-ups without un-minimizing the app.
 
 <p align="center">
-  <img src="./docs/assets/preview-panel.png" alt="Antigravity Pet floating control panel" width="320" />
+  <img src="./docs/assets/preview-panel.png" alt="Antigravity Pet floating control panel" width="300" />
   &nbsp;&nbsp;
-  <img src="./docs/assets/preview-studio.png" alt="Antigravity Pet 2D Design Studio concepts" width="540" />
+  <img src="./docs/assets/preview-studio.png" alt="Antigravity Pet 2D Design Studio" width="520" />
 </p>
 
----
+## Install
 
-## Why Antigravity Pet?
+Install directly from GitHub without cloning the repo manually:
 
-| Feature | Codex Pet | Antigravity Pet |
-| :--- | :---: | :---: |
-| Tight floating always-on-top transparent mascot (`y = 0` draggable) | Yes | **Yes (`104×104`, no ghost title bar)** |
-| Calm idle animation (rare blink + 1px breathe, zero hyperactive bounce) | Yes | **Yes** |
-| Global show/hide shortcut | Yes | **Yes (`Alt+Shift+A`, configurable)** |
-| Native sidebar & side-pane panel + `/pet` slash command | Yes | **Yes (MCP App + `/pet`)** |
-| **Inline tool approval cards** (`Allow`, `Always`, `Deny` + note, `App ↗`) | — | **Yes (`Auto` / `Smart` / `All` Gate Mode)** |
-| Multi-session tabs, safe Markdown preview & one-click Copy | — | **Yes** |
-| Queue follow-up prompts right from the mascot (`Stop` hook continuation) | — | **Yes** |
-| Built-in pixel pets + **Codex v1/v2 spritesheet compatibility** | Custom | **Yes** |
-| Interactive 2D Design Studio playground (`npm run studio`) | — | **Yes** |
-| **Cost** | Subscription | **€0 / MIT** |
-
----
-
-## One-Command Install
-
-### Windows (PowerShell)
-
-```powershell
-git clone https://github.com/felipenugo/antigravity-pet.git
-cd antigravity-pet
-powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -CreateShortcut
+```bash
+# Recommended — installs the app, registers the plugin, and launches the floating pet
+npx -y github:felipenugo/antigravity-pet
 ```
 
-Or install remotely in one line:
+Or install the plugin directly via **Antigravity CLI (`agy`)**:
 
+```bash
+agy plugin install https://github.com/felipenugo/antigravity-pet
+```
+
+<details>
+<summary>Alternative install scripts (PowerShell / Bash / Manual)</summary>
+
+**Windows (PowerShell):**
 ```powershell
 iex "& { $(irm https://raw.githubusercontent.com/felipenugo/antigravity-pet/main/scripts/install.ps1) }"
 ```
 
-### macOS / Linux
-
+**macOS / Linux:**
 ```bash
 git clone https://github.com/felipenugo/antigravity-pet.git
 cd antigravity-pet
 bash ./scripts/install.sh
 ```
 
----
-
-## Architecture
-
-```mermaid
-flowchart LR
-    A["Antigravity Agent"] -->|Lifecycle Hooks| B["hook-bridge.mjs<br/>(zero-dep, token auth)"]
-    A <-->|MCP stdio / UI App| M["plugin/mcp/server.mjs<br/>(sidebar + /pet)"]
-    B -->|POST /api/hook| C["Bridge Server<br/>(127.0.0.1:47821)"]
-    M -->|Bearer token HTTP| C
-    C -->|SSE /api/events| P["petWin (104×104)<br/>Calm Pixel Sprite"]
-    C -->|SSE /api/events| D["panelWin (360×516)<br/>Frosted Control Panel"]
-    D -->|Allow / Always / Deny / Queue| C
-    C -->|Explicit protojson| B
-    B --> A
+**Manual:**
+```bash
+git clone https://github.com/felipenugo/antigravity-pet.git
+cd antigravity-pet
+npm install && npm run build && node bin/cli.mjs install && node bin/cli.mjs start
 ```
 
----
+</details>
 
-## Repository Structure
+> **Note:** On **Antigravity CLI** (`agy plugin install`), the plugin registers hooks, the sidebar MCP App, and `/pet`. Run `npx -y github:felipenugo/antigravity-pet` once if you also want the standalone floating Electron overlay window on your desktop.
 
-```text
-antigravity-pet/
-├── assets/                 # Generated tray icon (tray-icon.png)
-├── bin/cli.mjs             # CLI: start, show, hide, toggle, install, status, demo
-├── design-studio/          # 48×48 Google/Gemini/Antigravity 2D Design Studio playground
-├── docs/assets/            # README preview screenshots
-├── mcp-app/src/            # MCP App UI source (@modelcontextprotocol/ext-apps)
-├── plugin/                 # Native Antigravity plugin (copied to ~/.gemini/config/plugins/)
-│   ├── assets/logo.svg
-│   ├── hooks.json          # Lifecycle hooks (SessionStart, Pre/PostToolUse, Stop, ...)
-│   ├── mcp/                # Zero-dep stdio MCP server + bundled app.html
-│   ├── mcp_config.json
-│   ├── plugin.json
-│   ├── scripts/hook-bridge.mjs
-│   └── skills/             # /pet command & antigravity-pet skill
-├── scripts/                # Build, check, tray-icon, studio server & OS installers
-├── src/
-│   ├── main/               # Electron main process, auth, server, catalog, transcript, focus
-│   └── renderer/           # petWin (104×104), panelWin (360×516), pixel-art & audio
-├── test/                   # Node built-in test runner suite (15 tests)
-├── .github/                # CI matrix + issue & PR templates
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-└── LICENSE                 # MIT (€0)
-```
+## What you get
 
----
+| Feature | What it does |
+| :--- | :--- |
+| **Floating Pixel Pet** | Tight `104×104` frameless always-on-top window (`thickFrame: false`, `focusable: false`) — drags all the way to `y = 0` beside Codex's pet, with calm idle animation (1px breath & rare blink). |
+| **Inline Tool Approvals** | Separate `360×516` frosted panel with **Allow**, **Always**, **Deny** (with optional note), and **App ↗** buttons across `Auto`, `Smart`, and `All` gate modes. |
+| **Sidebar & `/pet`** | Built-in **MCP App** control center in Antigravity's left sidebar and side pane, plus the `/pet` slash command. |
+| **Multi-session & Queue** | Session tabs with priority status aggregation, safe Markdown response previews, copy button, token counter, and follow-up prompt queueing via the `Stop` hook. |
+| **Codex Pet Support** | 3 built-in pixel pets (**Astro-Neko**, **Nova Fox**, **Byte Owl**) plus automatic discovery of Codex v1/v2 spritesheets in `~/.codex/pets/` and `~/.antigravity-pet/pets/`. |
+| **2D Design Studio** | Browser playground (`npm run studio`) comparing 3 48×48 Google / Gemini / Antigravity concepts (**Gravita**, **Geminyx**, **Aero-A**) side-by-side against a Codex scale reference. |
 
-## Everyday Controls
+## Controls
 
 | Action | How |
 | :--- | :--- |
-| Show / hide floating pet globally | **`Alt+Shift+A`** (or `Ctrl+Alt+P` / `Alt+Shift+P` / System Tray) |
-| Toggle inside Antigravity | Type **`/pet`** or open **Antigravity Pet** from the sidebar |
-| Open frosted panel / pat pet | Single-click the floating mascot |
-| Restore & focus Antigravity | Double-click the mascot (or click **`↗`**) |
-| Reposition anywhere (including `y = 0`) | Drag the mascot |
-| Quick menu (Gate, Pet, Shortcut, Mute, Demo, Quit) | Right-click the mascot or System Tray icon |
-
----
-
-## 2D Design Studio (Iterate Cheaply Before Packaging)
-
-Preview 3 brand-inspired 48×48 concepts (**Gravita**, **Geminyx**, and **Aero-A**) side-by-side against a **Codex scale reference** with every animation and pose strip:
-
-```bash
-npm run studio
-# → http://127.0.0.1:47890
-```
-
-You can also open `design-studio/index.html` directly over `file://`, test `Calmado` vs `Vivo` cadence, switch backdrops (*Antigravity Dark*, *Junto a Codex*, *Light*, *Transparency*), and export a PNG spritesheet.
-
----
+| Show / hide pet globally | `Alt+Shift+A` (configurable to `Ctrl+Alt+P`, `Alt+Shift+P`, or Off) |
+| Toggle inside Antigravity | `/pet` or open **Antigravity Pet** from the sidebar |
+| Open panel / pat pet | Single-click the floating mascot |
+| Restore & focus Antigravity | Double-click the mascot (or click `↗`) |
+| Reposition anywhere | Drag the mascot (saves position automatically) |
+| Quick menu | Right-click the mascot or the System Tray icon |
 
 ## Approval Gate Modes
 
 - **`Auto` (default):** Observe only — `PreToolUse` always emits explicit `{"decision":"allow"}`.
-- **`Smart`:** Auto-allows read-only tools and asks inside the floating pet before mutating/command tools.
+- **`Smart`:** Auto-allows read-only tools and asks on the pet before mutating or shell commands.
 - **`All`:** Gates every tool not marked **Always** for the current session.
 
-*(Hard OS/sandbox host-execution refusals inside Antigravity remain fail-closed inside the main app; clicking **App ↗** focuses Antigravity immediately.)*
+If the floating pet is closed, `scripts/hook-bridge.mjs` fails open immediately with `{"decision":"allow"}` so Antigravity is never blocked. Hard OS/sandbox refusals inside Antigravity always remain fail-closed in the main app.
 
----
+## Custom & Codex Pets
 
-## Security Model
+Drop any Codex v1 (`8×9`, `192×208` px cells) or v2 (`8×11`) pet folder (`pet.json` + `.png`/`.webp`/`.gif`) into `~/.codex/pets/` or `~/.antigravity-pet/pets/`. It appears automatically in the skin picker, tray menu, and sidebar.
 
-- Bridge server binds strictly to **`127.0.0.1:47821`**.
+## Security
+
+- Bridge server binds strictly to `127.0.0.1:47821`.
 - Every non-health endpoint requires a per-user 256-bit Bearer token stored at `~/.antigravity-pet/token` (`0600`).
-- Loopback `Host` header validation prevents DNS rebinding; **no wildcard CORS** (`OPTIONS` → `403`).
-- Strict path-traversal validation on custom/Codex spritesheets and `.snapshots/*.png` output.
-- Safe mini-Markdown renderer (no raw HTML injection).
-- `hook-bridge.mjs` **always fails open** (`{"decision":"allow"}` for `PreToolUse`) if the pet is closed.
+- Loopback `Host` header check blocks DNS rebinding; no wildcard CORS (`OPTIONS` returns `403`).
+- Strict path-traversal guards on custom spritesheets and `.snapshots/*.png`.
 
----
-
-## Using Custom or Codex Pets
-
-Drop any Codex v1 (`8×9`, `192×208` px cells) or v2 (`8×11`) pet folder containing `pet.json` + `.png`/`.webp`/`.gif` spritesheet into:
-- `~/.codex/pets/` *(discovered automatically)*
-- or `~/.antigravity-pet/pets/`
-
-They appear automatically in the skin picker, System Tray menu, and Antigravity sidebar.
-
----
-
-## CLI & Development
+## Development
 
 ```bash
-node bin/cli.mjs start [--demo] [--detached]   # Launch the floating mascot
-node bin/cli.mjs show | hide | toggle          # Control visibility
-node bin/cli.mjs install                       # Install/update plugin in-place
-node bin/cli.mjs status                        # Check plugin & running pet
-node bin/cli.mjs demo                          # Trigger interactive demo sequence
-npm run studio                                 # Open 2D Design Studio on :47890
-npm run build                                  # Bundle MCP App & regenerate tray icon
-npm run check                                  # Syntax-check all JS files
-npm test                                       # Run all 15 tests
+npm run studio   # 2D Design Studio on http://127.0.0.1:47890
+npm run build    # Bundle MCP App (mcp/app.html) & tray icon
+npm run check    # Syntax-check every JS file
+npm test         # Unit, hook-bridge, pet-catalog & MCP integration tests
 ```
 
----
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
-## Contributing & Changelog
-
-- See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup and PR guidelines.
-- See [CHANGELOG.md](./CHANGELOG.md) for version history.
-
-## License
-
-[MIT](./LICENSE) — 100% free and open source (€0).
+MIT © [felipenugo](https://github.com/felipenugo)
