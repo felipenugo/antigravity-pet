@@ -54,6 +54,7 @@ body {
 
 .header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -126,12 +127,14 @@ body {
 
 .session-tabs {
   display: flex;
+  flex-shrink: 0;
   gap: 4px;
   overflow-x: auto;
   padding-bottom: 2px;
 }
 
 .session-tab {
+  flex-shrink: 0;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
@@ -224,6 +227,7 @@ body {
 
 /* Approval Box */
 .approval-box {
+  flex-shrink: 0;
   padding: 10px;
   border-radius: 12px;
   background: rgba(255, 203, 87, 0.1);
@@ -294,6 +298,7 @@ body {
 
 /* Controls */
 .controls {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
