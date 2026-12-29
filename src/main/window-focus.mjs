@@ -58,12 +58,14 @@ export async function focusAntigravityWindow() {
       '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
       '  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);',
       '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
+      '  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);',
       '}',
       '"@',
       '$proc = Get-Process -Name "Antigravity" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1',
       'if (-not $proc) { exit 2 }',
       '$h = $proc.MainWindowHandle',
       'if ([AgyWinFocus]::IsIconic($h)) { [void][AgyWinFocus]::ShowWindow($h, 9) } else { [void][AgyWinFocus]::ShowWindow($h, 5) }',
+      '[AgyWinFocus]::SwitchToThisWindow($h, $true)',
       '[void][AgyWinFocus]::SetForegroundWindow($h)',
       'exit 0',
     ].join('\n');
@@ -75,7 +77,7 @@ export async function focusAntigravityWindow() {
       'Hidden',
       '-Command',
       psScript,
-    ]);
+    ], 6000);
     return { ...res, platform };
   }
 

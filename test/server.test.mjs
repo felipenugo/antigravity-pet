@@ -334,3 +334,93 @@ test('/api/window routes show/hide/toggle to onCommand handler', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('legacy v1 skin names migrate cleanly to v2 pet IDs', async () => {
+  const dir = makeTempDir();
+  const cfgPath = path.join(dir, 'config.json');
+  try {
+    for (const [legacy, expected] of [
+      ['astroneko', 'astro'],
+      ['lumi', 'nova'],
+      ['ghosty', 'bit'],
+    ]) {
+      fs.writeFileSync(cfgPath, JSON.stringify({ skin: legacy }), 'utf8');
+      const srv = createPetServer({
+        port: 0,
+        configPath: cfgPath,
+        tokenPath: path.join(dir, 'token'),
+      });
+      assert.equal(srv.getSettings().petId, expected);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ackAll and POST /api/ack-all clear unread session flags', async () => {
+  const dir = makeTempDir();
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: srv.token,
+      body: { eventName: 'Stop', payload: { conversationId: 's-unread', terminationReason: 'NO_TOOL_CALL' } },
+    });
+    assert.equal(srv.getPublicState().sessions[0].acknowledged, false);
+
+    srv.ackAll();
+    assert.equal(srv.getPublicState().sessions[0].acknowledged, true);
+
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: srv.token,
+      body: { eventName: 'Stop', payload: { conversationId: 's-unread', terminationReason: 'NO_TOOL_CALL' } },
+    });
+    assert.equal(srv.getPublicState().sessions[0].acknowledged, false);
+
+    const res = await reqJson(`${base}/api/ack-all`, { method: 'POST', token: srv.token });
+    assert.equal(res.status, 200);
+    assert.equal(srv.getPublicState().sessions[0].acknowledged, true);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('/api/snapshot routes snapshot command safely to onCommand handler', async () => {
+  const dir = makeTempDir();
+  const seen = [];
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    onCommand: async (cmd) => {
+      seen.push(cmd);
+      if (typeof cmd.path === 'string' && cmd.path.includes('..')) {
+        return { ok: false, error: 'invalid_snapshot_filename' };
+      }
+      return { ok: true };
+    },
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const r = await reqJson(`${base}/api/snapshot`, {
+      method: 'POST',
+      token: srv.token,
+      body: { path: 'pet.png' },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.ok, true);
+    assert.deepEqual(seen, [{ type: 'snapshot', path: 'pet.png' }]);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -41,6 +41,26 @@ function headers(json = false) {
   return h;
 }
 
+async function safeFetchJson(url, opts = {}) {
+  try {
+    const res = await fetch(url, opts);
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      showToast(data?.error || `Request failed (${res.status})`);
+      return null;
+    }
+    return data;
+  } catch {
+    showToast('Pet daemon unreachable');
+    return null;
+  }
+}
+
 function showToast(msg) {
   el.toast.textContent = msg;
   if (toastTimer) clearTimeout(toastTimer);
@@ -116,36 +136,45 @@ function pickSession(s) {
   return list[0] || null;
 }
 
+let skinRowBuilt = false;
+
 function renderSkinRow(activeId) {
-  el.skinRow.innerHTML = '';
-  for (const pet of petsCatalog) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `skin-btn${pet.id === activeId ? ' active' : ''}`;
-    btn.title = pet.description || pet.name;
+  if (!skinRowBuilt && petsCatalog.length > 0) {
+    el.skinRow.innerHTML = '';
+    for (const pet of petsCatalog) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.petId = pet.id;
+      btn.className = 'skin-btn';
+      btn.title = pet.description || pet.name;
 
-    const img = document.createElement('img');
-    if (pet.format === 'builtin') {
-      img.src = window.renderPetThumbnailDataUrl(pet.id, 48);
-    } else {
-      img.src = `${apiBase}/api/pets/${encodeURIComponent(pet.id)}/sprite?token=${encodeURIComponent(token)}`;
-      img.style.objectFit = 'cover';
-      img.style.objectPosition = '0 0';
-    }
-    const label = document.createElement('span');
-    label.textContent = pet.name.split(' ')[0];
-    btn.append(img, label);
+      const img = document.createElement('img');
+      if (pet.format === 'builtin') {
+        img.src = window.renderPetThumbnailDataUrl(pet.id, 48);
+      } else {
+        img.src = `${apiBase}/api/pets/${encodeURIComponent(pet.id)}/sprite?token=${encodeURIComponent(token)}`;
+        img.style.objectFit = 'cover';
+        img.style.objectPosition = '0 0';
+      }
+      const label = document.createElement('span');
+      label.textContent = pet.name.split(' ')[0];
+      btn.append(img, label);
 
-    btn.addEventListener('click', async () => {
-      await fetch(`${apiBase}/api/settings`, {
-        method: 'POST',
-        headers: headers(true),
-        body: JSON.stringify({ petId: pet.id }),
+      btn.addEventListener('click', async () => {
+        const res = await safeFetchJson(`${apiBase}/api/settings`, {
+          method: 'POST',
+          headers: headers(true),
+          body: JSON.stringify({ petId: pet.id }),
+        });
+        if (res) showToast(`Pet: ${pet.name}`);
       });
-      showToast(`Pet: ${pet.name}`);
-    });
-    el.skinRow.appendChild(btn);
+      el.skinRow.appendChild(btn);
+    }
+    skinRowBuilt = true;
   }
+  el.skinRow.querySelectorAll('.skin-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.petId === activeId);
+  });
 }
 
 function renderApprovals(list) {
@@ -175,16 +204,22 @@ function renderApprovals(list) {
     </div>
   `;
 
-  el.approvalBox.querySelectorAll('button[data-action]').forEach((btn) => {
+  const actionBtns = el.approvalBox.querySelectorAll('button[data-action]');
+  actionBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const action = btn.dataset.action;
       const reason = document.getElementById('deny-note')?.value || '';
-      await fetch(`${apiBase}/api/approvals/${encodeURIComponent(first.id)}`, {
+      actionBtns.forEach((b) => { b.disabled = true; });
+      const res = await safeFetchJson(`${apiBase}/api/approvals/${encodeURIComponent(first.id)}`, {
         method: 'POST',
         headers: headers(true),
         body: JSON.stringify({ action, reason }),
       });
-      showToast(action === 'deny' ? 'Denied' : action === 'ask' ? 'Opening Antigravity…' : 'Approved');
+      if (res) {
+        showToast(action === 'deny' ? 'Denied' : action === 'ask' ? 'Opening Antigravity…' : 'Approved');
+      } else {
+        actionBtns.forEach((b) => { b.disabled = false; });
+      }
     });
   });
 }
@@ -220,6 +255,12 @@ function applyState(next) {
       b.textContent = s.title || 'Chat';
       b.addEventListener('click', () => {
         selectedSessionId = s.id;
+        if (!s.acknowledged) {
+          safeFetchJson(`${apiBase}/api/sessions/${encodeURIComponent(s.id)}/ack`, {
+            method: 'POST',
+            headers: headers(),
+          });
+        }
         applyState(state);
       });
       el.tabs.appendChild(b);
@@ -293,9 +334,9 @@ function applyState(next) {
 // Listeners
 el.btnClose.addEventListener('click', () => window.petApi?.closePanel());
 el.btnFocus.addEventListener('click', () => window.petApi?.focusAntigravity());
-el.btnDemo.addEventListener('click', () => fetch(`${apiBase}/api/demo`, { method: 'POST', headers: headers() }));
+el.btnDemo.addEventListener('click', () => safeFetchJson(`${apiBase}/api/demo`, { method: 'POST', headers: headers() }));
 el.btnMute.addEventListener('click', () =>
-  fetch(`${apiBase}/api/settings`, {
+  safeFetchJson(`${apiBase}/api/settings`, {
     method: 'POST',
     headers: headers(true),
     body: JSON.stringify({ muted: !state?.settings?.muted }),
@@ -310,27 +351,27 @@ el.btnCopy.addEventListener('click', async () => {
 el.btnClearQueue.addEventListener('click', () => {
   const active = pickSession(state || {});
   const qs = active ? `?conversationId=${encodeURIComponent(active.id)}` : '';
-  fetch(`${apiBase}/api/followup${qs}`, { method: 'DELETE', headers: headers() });
+  safeFetchJson(`${apiBase}/api/followup${qs}`, { method: 'DELETE', headers: headers() });
 });
 
 el.gateSwitch.querySelectorAll('button[data-mode]').forEach((b) => {
   b.addEventListener('click', async () => {
-    await fetch(`${apiBase}/api/settings`, {
+    const res = await safeFetchJson(`${apiBase}/api/settings`, {
       method: 'POST',
       headers: headers(true),
       body: JSON.stringify({ gateMode: b.dataset.mode }),
     });
-    showToast(`Gate: ${b.dataset.mode.toUpperCase()}`);
+    if (res) showToast(`Gate: ${b.dataset.mode.toUpperCase()}`);
   });
 });
 
 el.shortcutSelect.addEventListener('change', async () => {
-  await fetch(`${apiBase}/api/settings`, {
+  const res = await safeFetchJson(`${apiBase}/api/settings`, {
     method: 'POST',
     headers: headers(true),
     body: JSON.stringify({ shortcut: el.shortcutSelect.value }),
   });
-  showToast(el.shortcutSelect.value ? `Shortcut: ${el.shortcutSelect.value}` : 'Shortcut disabled');
+  if (res) showToast(el.shortcutSelect.value ? `Shortcut: ${el.shortcutSelect.value}` : 'Shortcut disabled');
 });
 
 el.followupForm.addEventListener('submit', async (e) => {
@@ -339,12 +380,12 @@ el.followupForm.addEventListener('submit', async (e) => {
   if (!text) return;
   el.followupInput.value = '';
   const active = pickSession(state || {});
-  const res = await fetch(`${apiBase}/api/followup`, {
+  const data = await safeFetchJson(`${apiBase}/api/followup`, {
     method: 'POST',
     headers: headers(true),
     body: JSON.stringify({ text, conversationId: active?.id }),
   });
-  const data = await res.json();
+  if (!data) return;
   if (data.mode === 'queued') showToast('Queued for end of turn');
   else if (data.mode === 'created_conversation') showToast('Started new chat');
   else if (data.mode === 'clipboard') {

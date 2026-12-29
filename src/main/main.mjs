@@ -43,6 +43,7 @@ let petServer = null;
 let isQuitting = false;
 let currentPort = Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
 let registeredShortcut = '';
+let lastPanelBlurAt = 0;
 
 function clampPetPos(x, y) {
   const display = screen.getDisplayNearestPoint({ x, y }) || screen.getPrimaryDisplay();
@@ -113,11 +114,7 @@ function showPanel() {
   positionPanelNextToPet();
   panelWin.show();
   panelWin.focus();
-  petServer?.getPublicState?.().sessions?.forEach((s) => {
-    if (!s.acknowledged && (s.status === 'done' || s.status === 'error')) {
-      // Leave user explicit ack to UI interactions
-    }
-  });
+  petServer?.ackAll?.();
 }
 
 function hidePanel() {
@@ -126,8 +123,13 @@ function hidePanel() {
 
 function togglePanel() {
   if (!panelWin || panelWin.isDestroyed()) return;
-  if (panelWin.isVisible()) hidePanel();
-  else showPanel();
+  if (panelWin.isVisible()) {
+    hidePanel();
+    return;
+  }
+  // Ignore bounce when clicking the pet right after panel blur auto-hid it.
+  if (Date.now() - lastPanelBlurAt < 250) return;
+  showPanel();
 }
 
 function syncShortcut(shortcut) {
@@ -252,6 +254,8 @@ function buildTrayMenu() {
 
 function refreshTray() {
   if (!tray || tray.isDestroyed()) return;
+  const s = petServer ? petServer.getSettings() : { shortcut: 'Alt+Shift+A' };
+  tray.setToolTip(s.shortcut ? `Antigravity Pet (${s.shortcut})` : 'Antigravity Pet');
   tray.setContextMenu(buildTrayMenu());
 }
 
@@ -318,6 +322,7 @@ function createWindows() {
   panelWin.on('blur', () => {
     const pending = petServer?.getPublicState()?.pendingApprovals?.length || 0;
     if (pending === 0 && !panelWin.isDestroyed()) {
+      lastPanelBlurAt = Date.now();
       panelWin.hide();
     }
   });
@@ -397,18 +402,26 @@ async function handleCommand(cmd) {
     return togglePet();
   }
   if (cmd?.type === 'snapshot') {
-    const targetDir = cmd.path ? path.dirname(cmd.path) : path.join(REPO_ROOT, '.snapshots');
-    fs.mkdirSync(targetDir, { recursive: true });
+    const snapDir = path.join(REPO_ROOT, '.snapshots');
+    fs.mkdirSync(snapDir, { recursive: true });
+    let safePetName = 'pet.png';
+    if (typeof cmd.path === 'string' && cmd.path.trim()) {
+      const base = path.basename(cmd.path.trim());
+      if (!/^[\w.-]+\.png$/i.test(base)) {
+        return { ok: false, error: 'invalid_snapshot_filename' };
+      }
+      safePetName = base;
+    }
     const petImg = petWin && !petWin.isDestroyed() ? await petWin.webContents.capturePage() : null;
     const panelImg = panelWin && !panelWin.isDestroyed() && panelWin.isVisible() ? await panelWin.webContents.capturePage() : null;
     const saved = {};
     if (petImg) {
-      const p = cmd.path || path.join(targetDir, 'pet.png');
+      const p = path.join(snapDir, safePetName);
       fs.writeFileSync(p, petImg.toPNG());
       saved.pet = p;
     }
     if (panelImg) {
-      const p = path.join(targetDir, 'panel.png');
+      const p = path.join(snapDir, 'panel.png');
       fs.writeFileSync(p, panelImg.toPNG());
       saved.panel = p;
     }
