@@ -61,9 +61,26 @@ function saveInstallInfo() {
   );
 }
 
+function removeStaleFiles(srcDir, destDir) {
+  if (!fs.existsSync(destDir)) return;
+  for (const entry of fs.readdirSync(destDir, { withFileTypes: true })) {
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (!fs.existsSync(srcPath)) {
+      try {
+        fs.rmSync(destPath, { recursive: true, force: true });
+      } catch {
+        // Ignore locked files on Windows when Antigravity holds an MCP handle open.
+      }
+    } else if (entry.isDirectory()) {
+      removeStaleFiles(srcPath, destPath);
+    }
+  }
+}
+
 async function cmdInstall() {
-  if (fs.existsSync(pluginTarget)) fs.rmSync(pluginTarget, { recursive: true, force: true });
   copyDirRecursive(pluginSrc, pluginTarget);
+  removeStaleFiles(pluginSrc, pluginTarget);
   saveInstallInfo();
   console.log(`Installed Antigravity Pet v2 plugin to: ${pluginTarget}`);
   console.log('Includes: lifecycle hooks, Antigravity sidebar/side-pane MCP App, and /pet command.');

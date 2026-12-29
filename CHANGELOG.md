@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to **Antigravity Pet** are documented in this file.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [2.1.0] - 2026-12-29
+
+### Added
+- **2D Design Studio** (`design-studio/` + `npm run studio` on `http://127.0.0.1:47890`) featuring 3 original 48×48 Google/Gemini/Antigravity pixel-art concepts (**Gravita**, **Geminyx**, and **Aero-A**), Codex side-by-side scale reference, backdrop switcher, calm/lively cadence toggle, all 11 poses strip, and PNG spritesheet export.
+- Open-source repository structure: verified preview screenshots in `docs/assets/`, `CONTRIBUTING.md`, `CHANGELOG.md`, GitHub issue templates, and PR template.
+
+### Fixed
+- In-place plugin installation in `bin/cli.mjs` no longer fails with `EPERM` on Windows when Antigravity holds an open handle to the active MCP server directory.
+
+## [2.0.3] - 2026-12-29
+
+### Fixed
+- Cleared unread session dot on `petWin` when opening the panel (`ackAll`) or switching session tabs (`POST /api/sessions/:id/ack`).
+- Prevented `.skin-row` DOM thrashing on SSE ticks (thumbnails built once; only `.active` toggles).
+- Fixed panel toggle bounce right after `blur` auto-hide (`250ms` guard).
+- Made System Tray tooltip dynamically reflect the configured global shortcut.
+- Added `safeFetchJson` error handling + toast feedback across all panel actions and disabled approval buttons on click to prevent duplicate submits.
+- Added legacy v1 skin migrations (`astroneko → astro`, `lumi → nova`, `ghosty → bit`), dynamic `package.json` version reading, and strict `.snapshots/*.png` filename validation.
+- Fixed MCP `pet_toggle` offline launch race by polling `/api/health` for up to 3 s before returning snapshot; read MCP `serverInfo.version` from `plugin.json`.
+- Improved Windows window activation in `window-focus.mjs` (`SwitchToThisWindow` + 6 s timeout).
+- Polished pet pointer UX (`4px` cumulative drag threshold, `210ms` click debounce canceled on `dblclick`, and catalog refresh on SSE reconnect).
+- Added `design-studio/` to `scripts/check.mjs` and expanded regression tests (15/15 passing).
+
+## [2.0.2] - 2026-12-29
+
+### Fixed
+- Added `flex-shrink: 0` to panel header, session tabs, approval card, and controls so multi-session tabs never compress vertically.
+
+## [2.0.1] - 2026-12-29
+
+### Fixed
+- Auto-open `panelWin` when interactive demo triggers a simulated approval card.
+
+## [2.0.0] - 2026-12-29
+
+### Added
+- Two-window Electron architecture: tight `104×104` `petWin` (`thickFrame: false`, `focusable: false`, draggable to `y = 0`) and separate `360×516` frosted `panelWin`.
+- Calm 32×32 pixel-art pets (**Astro-Neko**, **Nova Fox**, **Byte Owl**) + automatic discovery of Codex v1/v2 spritesheets in `~/.codex/pets/` and `~/.antigravity-pet/pets/`.
+- Global keyboard shortcut (`Alt+Shift+A`, configurable to `Ctrl+Alt+P`, `Alt+Shift+P`, or Off).
+- Native Antigravity MCP App sidebar/side-pane control center (`plugin/mcp/app.html` + `plugin/mcp/server.mjs`) and `/pet` slash command.
+- Local security hardening: per-user 256-bit Bearer token, loopback `Host` header check, no wildcard CORS (`OPTIONS` → `403`), path-traversal guard on spritesheets, multi-session state aggregation, argument shrinking, and atomic config writes.
+- GitHub Actions CI matrix (`ubuntu`, `windows`, `macos`), `.editorconfig`, `.gitattributes`, and syntax check script.
+
+## [1.0.1] - 2026-12-29
+
+### Fixed
+- Explicit `{"decision":"allow"}` returned on `PreToolUse` passthrough and fail-open paths (fixing Antigravity treating `{}` as deny).
+
+## [1.0.0] - 2026-12-29
+
+### Added
+- Initial release: local bridge server, Antigravity lifecycle hooks, transparent floating Electron overlay, CLI, and Windows/macOS/Linux one-command installers.
