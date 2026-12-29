@@ -624,21 +624,7 @@ export function createPetServer(options = {}) {
     }
   }
 
-  async function handleFollowUp(body) {
-    const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 8000) : '';
-    if (!text) return { ok: false, error: 'empty_prompt' };
-    const target =
-      (body?.conversationId && sessions.get(String(body.conversationId))) ||
-      [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
-
-    const busy = target && ['thinking', 'working', 'approval'].includes(target.status) && !target.isDemo;
-    if (busy) {
-      target.queuedFollowUp = text;
-      touch(target);
-      broadcast();
-      return { ok: true, mode: 'queued', conversationId: target.id };
-    }
-
+  async function createNewConversation(text) {
     if (ls.address && ls.csrfToken && fetchImpl) {
       try {
         const reqBody = { title: oneLine(text, 48), prompt: [{ text }] };
@@ -673,6 +659,30 @@ export function createPetServer(options = {}) {
       }
     }
     return { ok: true, mode: 'clipboard', text };
+  }
+
+  async function handleFollowUp(body) {
+    const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 8000) : '';
+    if (!text) return { ok: false, error: 'empty_prompt' };
+    const target =
+      (body?.conversationId && sessions.get(String(body.conversationId))) ||
+      [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+
+    const busy = target && ['thinking', 'working', 'approval'].includes(target.status) && !target.isDemo;
+    if (busy) {
+      target.queuedFollowUp = text;
+      touch(target);
+      broadcast();
+      return { ok: true, mode: 'queued', conversationId: target.id };
+    }
+
+    return createNewConversation(text);
+  }
+
+  async function handleNewChat(body) {
+    const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 8000) : '';
+    if (!text) return { ok: false, error: 'empty_prompt' };
+    return createNewConversation(text);
   }
 
   function clearDemo() {
@@ -849,6 +859,12 @@ export function createPetServer(options = {}) {
       return sendJson(res, result.ok ? 200 : 400, result);
     }
 
+    if (method === 'POST' && pathname === '/api/new-chat') {
+      const body = await readJsonBody(req);
+      const result = await handleNewChat(body);
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
     if (method === 'DELETE' && pathname === '/api/followup') {
       const id = url.searchParams.get('conversationId');
       for (const s of sessions.values()) if (!id || s.id === id) s.queuedFollowUp = '';
@@ -897,7 +913,10 @@ export function createPetServer(options = {}) {
 
     if (method === 'POST' && pathname === '/api/snapshot') {
       const body = await readJsonBody(req);
-      return sendJson(res, 200, await onCommand({ type: 'snapshot', path: body?.path }));
+      const cmd = { type: 'snapshot', path: body?.path };
+      if (body?.hover) cmd.hover = true;
+      if (typeof body?.panelMode === 'string' && body.panelMode) cmd.panelMode = body.panelMode;
+      return sendJson(res, 200, await onCommand(cmd));
     }
 
     return sendJson(res, 404, { ok: false, error: 'not_found' });

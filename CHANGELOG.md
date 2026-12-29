@@ -3,6 +3,15 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-29
+
+### Added
+- **Hover quick-action dock:** hovering the pet reveals 3 icon-only buttons underneath (New Chat, Approval Gate toggle, Open Panel) with dynamic Windows `setShape()` hit-testing so unhovered areas stay click-through.
+- **Quick New Chat flow:** `POST /api/new-chat` always starts a new Antigravity conversation (even while another session is busy), falling back to clipboard + focus when offline; panel opens directly into a focused New Chat composer mode.
+
+### Changed
+- **Click pet to focus Antigravity:** single-clicking the pet now restores and focuses Antigravity immediately, matching Codex Pet's interaction model.
+
 ## [2.3.0] - 2026-12-29
 
 ### Fixed

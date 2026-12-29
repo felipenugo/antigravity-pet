@@ -21,11 +21,15 @@ import { getInstallInfoPath, writeJsonAtomic } from './paths.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
-const PET_SIZE = 104;
+const PET_SPRITE = 104;
+const PET_PAD_X = 4;
+const PET_W = 112; // 4px pad + 104px sprite + 4px pad
+const PET_H = 140; // 104px sprite + 4px bridge + 30px hover dock + 2px pad
 const PANEL_W = 344;
 const PANEL_H = 468;
 const GAP = 10;
 const PANEL_IDLE_DESTROY_MS = 45_000;
+const VALID_PANEL_MODES = new Set(['default', 'new-chat', 'settings']);
 
 // Enforce single floating pet instance.
 const gotLock = app.requestSingleInstanceLock();
@@ -50,6 +54,22 @@ let isQuitting = false;
 let currentPort = Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
 let registeredShortcut = '';
 let lastPanelBlurAt = 0;
+let petHoverExpanded = false;
+
+function applyPetShape(expanded) {
+  const next = Boolean(expanded);
+  if (next === petHoverExpanded && process.platform === 'win32') return;
+  petHoverExpanded = next;
+  if (process.platform !== 'win32' || !petWin || petWin.isDestroyed()) return;
+  if (next) {
+    petWin.setShape([
+      { x: PET_PAD_X, y: 0, width: PET_SPRITE, height: PET_SPRITE },
+      { x: PET_PAD_X, y: PET_SPRITE, width: PET_SPRITE, height: PET_H - PET_SPRITE },
+    ]);
+  } else {
+    petWin.setShape([{ x: PET_PAD_X, y: 0, width: PET_SPRITE, height: PET_SPRITE }]);
+  }
+}
 
 function lockDownWebContents(win) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -62,35 +82,35 @@ function clampPetPos(x, y) {
   const display = screen.getDisplayNearestPoint({ x, y }) || screen.getPrimaryDisplay();
   const b = display.bounds; // Full display bounds so the pet can sit all the way at y = 0.
   return {
-    x: Math.round(Math.max(b.x, Math.min(b.x + b.width - PET_SIZE, x))),
-    y: Math.round(Math.max(b.y, Math.min(b.y + b.height - PET_SIZE, y))),
+    x: Math.round(Math.max(b.x, Math.min(b.x + b.width - PET_W, x))),
+    y: Math.round(Math.max(b.y, Math.min(b.y + b.height - PET_H, y))),
   };
 }
 
 function getDefaultPetPos() {
   const wa = screen.getPrimaryDisplay().workArea;
   return {
-    x: Math.round(wa.x + wa.width - PET_SIZE - 140),
-    y: Math.round(wa.y + wa.height - PET_SIZE - 18),
+    x: Math.round(wa.x + wa.width - PET_W - 136),
+    y: Math.round(wa.y + wa.height - PET_H - 6),
   };
 }
 
 function positionPanelNextToPet() {
   if (!petWin || petWin.isDestroyed() || !panelWin || panelWin.isDestroyed()) return;
   const [px, py] = petWin.getPosition();
-  const display = screen.getDisplayNearestPoint({ x: px + PET_SIZE / 2, y: py + PET_SIZE / 2 }) || screen.getPrimaryDisplay();
+  const display = screen.getDisplayNearestPoint({ x: px + PET_W / 2, y: py + PET_SPRITE / 2 }) || screen.getPrimaryDisplay();
   const wa = display.workArea;
 
-  let x = px + PET_SIZE - PANEL_W;
+  let x = px + PET_PAD_X + PET_SPRITE - PANEL_W;
   x = Math.max(wa.x + 8, Math.min(wa.x + wa.width - PANEL_W - 8, x));
 
-  const spaceBelow = wa.y + wa.height - (py + PET_SIZE + GAP);
+  const spaceBelow = wa.y + wa.height - (py + PET_H + 6);
   const spaceAbove = py - GAP - wa.y;
   let y;
   if (spaceAbove >= PANEL_H || spaceAbove >= spaceBelow) {
     y = py - PANEL_H - GAP;
   } else {
-    y = py + PET_SIZE + GAP;
+    y = py + PET_H + 6;
   }
   y = Math.max(wa.y + 8, Math.min(wa.y + wa.height - PANEL_H - 8, y));
   panelWin.setBounds({ x: Math.round(x), y: Math.round(y), width: PANEL_W, height: PANEL_H }, false);
@@ -192,7 +212,8 @@ function togglePet() {
   return { ok: true, visible: true };
 }
 
-function showPanel() {
+function showPanel(mode = 'default') {
+  const safeMode = VALID_PANEL_MODES.has(mode) ? mode : 'default';
   cancelPanelDestroyTimer();
   showPet();
   const win = ensurePanelWin();
@@ -203,11 +224,13 @@ function showPanel() {
         positionPanelNextToPet();
         win.show();
         win.focus();
+        win.webContents.send('panel:mode', safeMode);
       }
     });
   } else {
     win.show();
     win.focus();
+    win.webContents.send('panel:mode', safeMode);
   }
   petServer?.ackAll?.();
 }
@@ -274,7 +297,11 @@ function buildTrayMenu() {
     },
     {
       label: 'Open Control Panel',
-      click: () => showPanel(),
+      click: () => showPanel('default'),
+    },
+    {
+      label: 'New Chat',
+      click: () => showPanel('new-chat'),
     },
     { type: 'separator' },
     {
@@ -332,8 +359,8 @@ function buildTrayMenu() {
       click: () => {
         if (!petWin || petWin.isDestroyed()) return;
         const pos = getDefaultPetPos();
-        petWin.setBounds({ x: pos.x, y: pos.y, width: PET_SIZE, height: PET_SIZE }, false);
-        petServer?.updateSettings({ anchor: { x: pos.x + PET_SIZE, y: pos.y + PET_SIZE } });
+        petWin.setBounds({ x: pos.x, y: pos.y, width: PET_W, height: PET_H }, false);
+        petServer?.updateSettings({ anchor: { x: pos.x + PET_PAD_X + PET_SPRITE, y: pos.y + PET_SPRITE } });
         if (panelWin?.isVisible()) positionPanelNextToPet();
       },
     },
@@ -359,14 +386,15 @@ function refreshTray() {
 function createPetWindow() {
   const s = petServer.getSettings();
   const initialPos = s.anchor
-    ? clampPetPos(s.anchor.x - PET_SIZE, s.anchor.y - PET_SIZE)
+    ? clampPetPos(s.anchor.x - PET_SPRITE - PET_PAD_X, s.anchor.y - PET_SPRITE)
     : getDefaultPetPos();
 
-  // Tight 104x104 toolbar window: strips Windows 11 DWM caption bar and drags to y = 0.
+  // Fixed toolbar window with dynamic setShape(): sprite drags to y = 0,
+  // zero hitbox leakage below the pet until hovered for the 3-icon dock.
   petWin = new BrowserWindow({
     title: '',
-    width: PET_SIZE,
-    height: PET_SIZE,
+    width: PET_W,
+    height: PET_H,
     x: initialPos.x,
     y: initialPos.y,
     type: process.platform === 'win32' ? 'toolbar' : undefined,
@@ -396,9 +424,8 @@ function createPetWindow() {
   petWin.removeMenu();
   petWin.setMenuBarVisibility(false);
   petWin.setAlwaysOnTop(true, 'screen-saver');
-  if (process.platform === 'win32') {
-    petWin.setShape([{ x: 0, y: 0, width: PET_SIZE, height: PET_SIZE }]);
-  }
+  petHoverExpanded = true; // force initial applyPetShape(false) to call setShape
+  applyPetShape(false);
   lockDownWebContents(petWin);
   petWin.loadFile(path.resolve(__dirname, '../renderer/pet.html'));
 
@@ -431,17 +458,27 @@ function registerIpc() {
     if (!petWin || petWin.isDestroyed()) return;
     const [cx, cy] = petWin.getPosition();
     const next = clampPetPos(cx + (delta?.dx || 0), cy + (delta?.dy || 0));
-    petWin.setBounds({ x: next.x, y: next.y, width: PET_SIZE, height: PET_SIZE }, false);
+    petWin.setBounds({ x: next.x, y: next.y, width: PET_W, height: PET_H }, false);
     if (panelWin?.isVisible()) positionPanelNextToPet();
   });
 
   ipcMain.on('pet:drag-end', () => {
     if (!petWin || petWin.isDestroyed()) return;
     const [x, y] = petWin.getPosition();
-    petServer?.updateSettings({ anchor: { x: x + PET_SIZE, y: y + PET_SIZE } });
+    petServer?.updateSettings({ anchor: { x: x + PET_PAD_X + PET_SPRITE, y: y + PET_SPRITE } });
   });
 
   ipcMain.on('pet:toggle-panel', () => togglePanel());
+  ipcMain.on('pet:open-panel', (_e, mode) => {
+    const m = VALID_PANEL_MODES.has(mode) ? mode : 'default';
+    if (m === 'default' && panelWin && !panelWin.isDestroyed() && panelWin.isVisible()) {
+      hidePanel();
+      return;
+    }
+    if (m === 'default' && Date.now() - lastPanelBlurAt < 250) return;
+    showPanel(m);
+  });
+  ipcMain.on('pet:set-hover-expanded', (_e, expanded) => applyPetShape(Boolean(expanded)));
   ipcMain.on('pet:close-panel', () => hidePanel());
   ipcMain.on('pet:hide-pet', () => hidePet());
 
@@ -481,7 +518,18 @@ async function handleCommand(cmd) {
       }
       safePetName = base;
     }
+    if (cmd.hover && petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pet:preview-hover', true);
+      await new Promise((r) => setTimeout(r, 180));
+    }
+    if (cmd.panelMode) {
+      showPanel(cmd.panelMode);
+      await new Promise((r) => setTimeout(r, 250));
+    }
     const petImg = petWin && !petWin.isDestroyed() ? await petWin.webContents.capturePage() : null;
+    if (cmd.hover && petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pet:preview-hover', false);
+    }
     const panelImg =
       panelWin && !panelWin.isDestroyed() && panelWin.isVisible()
         ? await panelWin.webContents.capturePage()

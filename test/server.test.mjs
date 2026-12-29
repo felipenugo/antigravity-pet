@@ -482,3 +482,70 @@ test('security hardening: rejects invalid approval action, invalid shortcut, and
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('POST /api/new-chat creates a new conversation even while another session is busy, and falls back to clipboard', async () => {
+  const dir = makeTempDir();
+  const calls = [];
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    fetch: async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return {
+        ok: true,
+        json: async () => ({ conversation: { id: 'conv-new-1' } }),
+      };
+    },
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
+
+  try {
+    // Empty prompt rejected
+    const empty = await reqJson(`${base}/api/new-chat`, {
+      method: 'POST',
+      token: tok,
+      body: { text: '   ' },
+    });
+    assert.equal(empty.status, 400);
+    assert.equal(empty.json.error, 'empty_prompt');
+
+    // Offline fallback without lsEnv
+    const offline = await reqJson(`${base}/api/new-chat`, {
+      method: 'POST',
+      token: tok,
+      body: { text: 'Offline prompt' },
+    });
+    assert.equal(offline.status, 200);
+    assert.deepEqual(offline.json, { ok: true, mode: 'clipboard', text: 'Offline prompt' });
+
+    // Start a busy session with loopback lsEnv
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreInvocation',
+        payload: { conversationId: 'busy-1', invocationNum: 0 },
+        lsEnv: { address: '127.0.0.1:5387', csrfToken: 'tok-abc' },
+      },
+    });
+
+    // POST /api/new-chat must create a brand-new conversation instead of queueing
+    const created = await reqJson(`${base}/api/new-chat`, {
+      method: 'POST',
+      token: tok,
+      body: { text: 'Fresh question' },
+    });
+    assert.equal(created.status, 200);
+    assert.deepEqual(created.json, { ok: true, mode: 'created_conversation', conversationId: 'conv-new-1' });
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/product\.v1\.ConversationService\/CreateConversation$/);
+    assert.ok(srv.getPublicState().sessions.some((s) => s.id === 'conv-new-1'));
+    assert.equal(srv.getPublicState().sessions.find((s) => s.id === 'busy-1').queuedFollowUp, '');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

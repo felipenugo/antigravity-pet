@@ -10,9 +10,27 @@
     <link rel="stylesheet" href="./pet.css" />
   </head>
   <body>
-    <div id="pet-hit" title="Click: toggle panel • Double-click: open Antigravity • Drag: move • Right-click: menu">
+    <div id="pet-hit" title="Click: open Antigravity • Drag: move • Right-click: menu">
       <canvas id="pet-canvas" width="104" height="104"></canvas>
       <span id="status-dot" class="status-dot hidden" aria-hidden="true"></span>
+    </div>
+    <div id="quick-dock" class="quick-dock" role="toolbar" aria-label="Quick actions">
+      <button id="btn-q-chat" type="button" class="dock-btn" title="New chat" aria-label="New chat">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13.5 7.6c0 2.75-2.46 4.9-5.5 4.9-.86 0-1.67-.17-2.4-.48L2.5 13.2l.82-2.66A4.6 4.6 0 0 1 2.5 7.6c0-2.75 2.46-4.9 5.5-4.9s5.5 2.15 5.5 4.9Z" />
+        </svg>
+      </button>
+      <button id="btn-q-gate" type="button" class="dock-btn" title="Gate: Auto (click for Smart)" aria-label="Toggle approval gate">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 1.9 13 3.8v3.9c0 3.05-2.1 5.45-5 6.4-2.9-.95-5-3.35-5-6.4V3.8L8 1.9Z" />
+        </svg>
+      </button>
+      <button id="btn-q-panel" type="button" class="dock-btn" title="Control panel" aria-label="Open control panel">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2.1" />
+          <path d="M6.2 2.8v10.4" />
+        </svg>
+      </button>
     </div>
     <script src="./sound.js"></script>
     <script src="./pixel-art.js"></script>

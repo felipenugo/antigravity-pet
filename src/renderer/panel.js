@@ -30,6 +30,8 @@ const el = {
   btnEmptyDemo: document.getElementById('btn-empty-demo'),
   toast: document.getElementById('toast'),
   settingsToast: document.getElementById('settings-toast'),
+  newChatBar: document.getElementById('new-chat-bar'),
+  btnCancelNewChat: document.getElementById('btn-cancel-new-chat'),
   followupForm: document.getElementById('followup-form'),
   followupInput: document.getElementById('followup-input'),
   followupBtn: document.getElementById('followup-btn'),
@@ -49,6 +51,7 @@ let petsCatalog = [];
 let selectedSessionId = '';
 let lastApprovalId = '';
 let settingsOpen = false;
+let newChatMode = false;
 let skinGridBuilt = false;
 let toastTimer = null;
 
@@ -93,6 +96,28 @@ function setSettingsView(open) {
   el.viewMain.classList.toggle('hidden', settingsOpen);
   el.viewSettings.classList.toggle('hidden', !settingsOpen);
   el.btnSettings.classList.toggle('active', settingsOpen);
+}
+
+function syncComposerPlaceholder(active) {
+  if (newChatMode) {
+    el.followupBtn.title = 'Start new chat';
+    el.followupInput.placeholder = 'Ask anything to start a new chat…';
+    return;
+  }
+  const busy = active && ['thinking', 'working', 'approval'].includes(active.status) && !active.isDemo;
+  el.followupBtn.title = busy ? 'Queue follow-up' : 'Send';
+  el.followupInput.placeholder = busy ? 'Queue next prompt…' : 'Message Antigravity…';
+}
+
+function setNewChatMode(enabled) {
+  newChatMode = Boolean(enabled);
+  if (newChatMode) setSettingsView(false);
+  el.newChatBar.classList.toggle('hidden', !newChatMode);
+  el.followupForm.classList.toggle('new-chat-mode', newChatMode);
+  syncComposerPlaceholder(state ? pickSession(state) : null);
+  if (newChatMode) {
+    setTimeout(() => el.followupInput.focus(), 20);
+  }
 }
 
 function escapeHtml(s) {
@@ -372,9 +397,7 @@ function applyState(next) {
   renderSkinGrid(petId);
 
   // Composer placeholder
-  const busy = active && ['thinking', 'working', 'approval'].includes(active.status) && !active.isDemo;
-  el.followupBtn.title = busy ? 'Queue follow-up' : 'Send';
-  el.followupInput.placeholder = busy ? 'Queue next prompt…' : 'Message Antigravity…';
+  syncComposerPlaceholder(active);
 }
 
 // Header actions
@@ -436,6 +459,7 @@ el.btnDemo.addEventListener('click', async () => {
 });
 
 el.btnHide.addEventListener('click', () => window.petApi?.hidePet());
+el.btnCancelNewChat.addEventListener('click', () => setNewChatMode(false));
 
 // Composer submit
 el.followupForm.addEventListener('submit', async (e) => {
@@ -443,6 +467,24 @@ el.followupForm.addEventListener('submit', async (e) => {
   const text = el.followupInput.value.trim();
   if (!text) return;
   el.followupInput.value = '';
+  if (newChatMode) {
+    const data = await safeFetchJson(`${apiBase}/api/new-chat`, {
+      method: 'POST',
+      headers: headers(true),
+      body: JSON.stringify({ text }),
+    });
+    if (!data) return;
+    setNewChatMode(false);
+    if (data.conversationId) selectedSessionId = data.conversationId;
+    if (data.mode === 'created_conversation') {
+      showToast('Started new chat');
+    } else if (data.mode === 'clipboard') {
+      await window.petApi?.copyText(text);
+      await window.petApi?.focusAntigravity();
+      showToast('Copied — paste in New Chat');
+    }
+    return;
+  }
   const active = pickSession(state || {});
   const data = await safeFetchJson(`${apiBase}/api/followup`, {
     method: 'POST',
@@ -462,7 +504,11 @@ el.followupForm.addEventListener('submit', async (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (settingsOpen) setSettingsView(false);
-    else window.petApi?.closePanel();
+    else if (newChatMode && el.followupInput.value.trim()) el.followupInput.value = '';
+    else {
+      setNewChatMode(false);
+      window.petApi?.closePanel();
+    }
   }
 });
 
@@ -485,6 +531,17 @@ async function init() {
   const boot = await window.petApi?.getBootstrap();
   if (boot?.port) apiBase = `http://127.0.0.1:${boot.port}`;
   if (boot?.token) token = boot.token;
+  window.petApi?.onPanelMode?.((mode) => {
+    if (mode === 'new-chat') {
+      setNewChatMode(true);
+    } else if (mode === 'settings') {
+      setNewChatMode(false);
+      setSettingsView(true);
+    } else {
+      setNewChatMode(false);
+      setSettingsView(false);
+    }
+  });
   try {
     const res = await fetch(`${apiBase}/api/pets`, { headers: headers() });
     if (res.ok) petsCatalog = (await res.json()).pets || [];
