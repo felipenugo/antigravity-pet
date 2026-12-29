@@ -4,13 +4,14 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self' http://127.0.0.1:*; img-src 'self' data: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self';"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; connect-src http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none';"
     />
-    <title>Antigravity Pet Panel</title>
+    <title></title>
     <link rel="stylesheet" href="./panel.css" />
   </head>
   <body>
     <main id="panel">
+      <!-- Header -->
       <header class="header">
         <div class="header-left">
           <span id="status-dot" class="dot idle"></span>
@@ -19,73 +20,123 @@
             <span id="status-meta">Astro-Neko</span>
           </div>
         </div>
-        <div class="actions">
-          <button id="btn-demo" class="icon-btn" title="Run interactive demo">✦</button>
-          <button id="btn-mute" class="icon-btn" title="Mute / unmute chimes">♪</button>
-          <button id="btn-focus" class="icon-btn" title="Open Antigravity">↗</button>
-          <button id="btn-close" class="icon-btn" title="Close panel (Esc)">×</button>
+        <div class="header-actions">
+          <button id="btn-focus" class="icon-btn" title="Open Antigravity" aria-label="Open Antigravity">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V10"/>
+              <path d="M9.5 2H14v4.5M14 2L7.5 8.5"/>
+            </svg>
+          </button>
+          <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="2.2"/>
+              <path d="M13.2 8a5.2 5.2 0 0 0-.1-1l1.4-1.1-1.3-2.2-1.7.6a5.2 5.2 0 0 0-1.7-1L9.4 1.5H6.6l-.4 1.8a5.2 5.2 0 0 0-1.7 1l-1.7-.6-1.3 2.2L2.9 7a5.2 5.2 0 0 0 0 2l-1.4 1.1 1.3 2.2 1.7-.6a5.2 5.2 0 0 0 1.7 1l.4 1.8h2.8l.4-1.8a5.2 5.2 0 0 0 1.7-1l1.7.6 1.3-2.2L13.1 9a5.2 5.2 0 0 0 .1-1Z"/>
+            </svg>
+          </button>
+          <button id="btn-close" class="icon-btn" title="Close (Esc)" aria-label="Close">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <path d="M4 4l8 8M12 4l-8 8"/>
+            </svg>
+          </button>
         </div>
       </header>
 
-      <div id="session-tabs" class="session-tabs hidden"></div>
+      <!-- Main View -->
+      <div id="view-main" class="view">
+        <div id="session-tabs" class="session-tabs hidden"></div>
 
-      <!-- Pending Approval Card -->
-      <section id="approval-box" class="approval-box hidden"></section>
+        <section id="approval-box" class="approval-box hidden"></section>
 
-      <!-- Queued follow-up banner -->
-      <div id="queued-bar" class="queued-bar hidden">
-        <span id="queued-text"></span>
-        <button id="btn-clear-queue" title="Cancel queued follow-up">×</button>
+        <div id="queued-bar" class="queued-bar hidden">
+          <span id="queued-text"></span>
+          <button id="btn-clear-queue" class="clear-btn" title="Cancel queued prompt" aria-label="Cancel">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>
+            </svg>
+          </button>
+        </div>
+
+        <section id="response-card" class="card hidden">
+          <div class="card-head">
+            <span id="response-label" class="section-label">Response</span>
+            <button id="btn-copy" class="copy-btn" title="Copy response">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/>
+                <path d="M3 10.5H2.8A1.3 1.3 0 0 1 1.5 9.2v-6A1.7 1.7 0 0 1 3.2 1.5h6A1.3 1.3 0 0 1 10.5 2.8V3"/>
+              </svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <div id="response-body" class="md-body"></div>
+        </section>
+
+        <details id="activity-card" class="card activity-card hidden">
+          <summary class="card-head summary-head">
+            <span class="section-label">Steps</span>
+            <span id="activity-count" class="count-badge">0</span>
+          </summary>
+          <div id="activity-list" class="activity-list"></div>
+        </details>
+
+        <section id="empty-state" class="empty-state hidden">
+          <img id="empty-pet-img" alt="" />
+          <strong>All quiet</strong>
+          <p>Start a prompt in Antigravity and I’ll keep you posted here.</p>
+          <button id="btn-empty-demo" class="subtle-pill" type="button">Preview demo</button>
+        </section>
+
+        <div id="toast" class="toast"></div>
+
+        <form id="followup-form" class="composer">
+          <input id="followup-input" type="text" placeholder="Message Antigravity…" autocomplete="off" />
+          <button id="followup-btn" type="submit" title="Send" aria-label="Send">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 12.5V3.5M4 7.5l4-4 4 4"/>
+            </svg>
+          </button>
+        </form>
       </div>
 
-      <!-- Latest Response / Prompt with safe mini-Markdown -->
-      <section id="response-card" class="card hidden">
-        <div class="card-head">
-          <span id="response-label" class="label">Latest Response</span>
-          <button id="btn-copy" class="text-btn">Copy</button>
+      <!-- Settings View -->
+      <div id="view-settings" class="view hidden">
+        <div class="settings-section">
+          <span class="section-label">Companion</span>
+          <div id="skin-grid" class="skin-grid"></div>
         </div>
-        <div id="response-body" class="md-body"></div>
-      </section>
 
-      <!-- Compact Tool Activity (collapsible) -->
-      <details id="activity-card" class="card hidden">
-        <summary class="card-head summary-head">
-          <span class="label">Activity</span>
-          <span id="activity-count" class="muted-small">0</span>
-        </summary>
-        <div id="activity-list" class="activity-list"></div>
-      </details>
-
-      <!-- Controls -->
-      <section class="controls">
-        <div class="control-row">
-          <span class="label">Gate</span>
+        <div class="settings-section">
+          <span class="section-label">Approval Gate</span>
           <div id="gate-switch" class="segmented">
             <button type="button" data-mode="auto">Auto</button>
             <button type="button" data-mode="smart">Smart</button>
             <button type="button" data-mode="all">All</button>
           </div>
+          <p id="gate-hint" class="hint-line">Observe only — tools run without waiting here.</p>
         </div>
-        <div class="control-row">
-          <span class="label">Shortcut</span>
-          <select id="shortcut-select" class="select">
-            <option value="Alt+Shift+A">Alt+Shift+A</option>
-            <option value="Ctrl+Alt+P">Ctrl+Alt+P</option>
-            <option value="Alt+Shift+P">Alt+Shift+P</option>
-            <option value="">Off</option>
-          </select>
+
+        <div class="settings-section">
+          <span class="section-label">Global Shortcut</span>
+          <div id="shortcut-pills" class="pill-grid">
+            <button type="button" data-shortcut="Alt+Shift+A">Alt+Shift+A</button>
+            <button type="button" data-shortcut="Ctrl+Alt+P">Ctrl+Alt+P</button>
+            <button type="button" data-shortcut="Alt+Shift+P">Alt+Shift+P</button>
+            <button type="button" data-shortcut="">Off</button>
+          </div>
         </div>
-      </section>
 
-      <!-- Skin selector with crisp pixel-art thumbnails -->
-      <section class="skin-row" id="skin-row"></section>
+        <div class="settings-row">
+          <span class="row-label">Sound chimes</span>
+          <button id="btn-mute-toggle" type="button" class="toggle" aria-pressed="true">
+            <span class="knob"></span>
+          </button>
+        </div>
 
-      <!-- Follow-up input -->
-      <form id="followup-form" class="followup">
-        <input id="followup-input" type="text" placeholder="Ask or queue a follow-up…" autocomplete="off" />
-        <button id="followup-btn" type="submit">Send</button>
-      </form>
-      <div id="toast" class="toast"></div>
+        <div class="settings-footer">
+          <button id="btn-demo" type="button" class="footer-btn">Run demo</button>
+          <button id="btn-hide" type="button" class="footer-btn muted-btn">Hide pet</button>
+        </div>
+        <div id="settings-toast" class="toast"></div>
+      </div>
     </main>
 
     <script src="./pixel-art.js"></script>

@@ -1,7 +1,18 @@
+const GATE_HINTS = {
+  auto: 'Observe only — tools run without waiting here.',
+  smart: 'Read-only tools run freely; commands and edits ask here.',
+  all: 'Every tool asks here until allowed for the session.',
+};
+
 const el = {
   dot: document.getElementById('status-dot'),
   title: document.getElementById('status-title'),
   meta: document.getElementById('status-meta'),
+  btnFocus: document.getElementById('btn-focus'),
+  btnSettings: document.getElementById('btn-settings'),
+  btnClose: document.getElementById('btn-close'),
+  viewMain: document.getElementById('view-main'),
+  viewSettings: document.getElementById('view-settings'),
   tabs: document.getElementById('session-tabs'),
   approvalBox: document.getElementById('approval-box'),
   queuedBar: document.getElementById('queued-bar'),
@@ -14,17 +25,21 @@ const el = {
   activityCard: document.getElementById('activity-card'),
   activityCount: document.getElementById('activity-count'),
   activityList: document.getElementById('activity-list'),
-  gateSwitch: document.getElementById('gate-switch'),
-  shortcutSelect: document.getElementById('shortcut-select'),
-  skinRow: document.getElementById('skin-row'),
+  emptyState: document.getElementById('empty-state'),
+  emptyPetImg: document.getElementById('empty-pet-img'),
+  btnEmptyDemo: document.getElementById('btn-empty-demo'),
+  toast: document.getElementById('toast'),
+  settingsToast: document.getElementById('settings-toast'),
   followupForm: document.getElementById('followup-form'),
   followupInput: document.getElementById('followup-input'),
   followupBtn: document.getElementById('followup-btn'),
-  toast: document.getElementById('toast'),
+  skinGrid: document.getElementById('skin-grid'),
+  gateSwitch: document.getElementById('gate-switch'),
+  gateHint: document.getElementById('gate-hint'),
+  shortcutPills: document.getElementById('shortcut-pills'),
+  btnMuteToggle: document.getElementById('btn-mute-toggle'),
   btnDemo: document.getElementById('btn-demo'),
-  btnMute: document.getElementById('btn-mute'),
-  btnFocus: document.getElementById('btn-focus'),
-  btnClose: document.getElementById('btn-close'),
+  btnHide: document.getElementById('btn-hide'),
 };
 
 let apiBase = 'http://127.0.0.1:47821';
@@ -33,12 +48,24 @@ let state = null;
 let petsCatalog = [];
 let selectedSessionId = '';
 let lastApprovalId = '';
+let settingsOpen = false;
+let skinGridBuilt = false;
 let toastTimer = null;
 
 function headers(json = false) {
   const h = { Authorization: `Bearer ${token}` };
   if (json) h['Content-Type'] = 'application/json';
   return h;
+}
+
+function showToast(msg) {
+  el.toast.textContent = msg;
+  el.settingsToast.textContent = msg;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.toast.textContent = '';
+    el.settingsToast.textContent = '';
+  }, 2200);
 }
 
 async function safeFetchJson(url, opts = {}) {
@@ -61,12 +88,11 @@ async function safeFetchJson(url, opts = {}) {
   }
 }
 
-function showToast(msg) {
-  el.toast.textContent = msg;
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    el.toast.textContent = '';
-  }, 2200);
+function setSettingsView(open) {
+  settingsOpen = Boolean(open);
+  el.viewMain.classList.toggle('hidden', settingsOpen);
+  el.viewSettings.classList.toggle('hidden', !settingsOpen);
+  el.btnSettings.classList.toggle('active', settingsOpen);
 }
 
 function escapeHtml(s) {
@@ -78,7 +104,6 @@ function escapeHtml(s) {
     .replaceAll("'", '&#39;');
 }
 
-// Safe minimal Markdown renderer (no raw HTML allowed).
 function renderMiniMarkdown(text) {
   const escaped = escapeHtml(text);
   const lines = escaped.split(/\r?\n/);
@@ -136,11 +161,9 @@ function pickSession(s) {
   return list[0] || null;
 }
 
-let skinRowBuilt = false;
-
-function renderSkinRow(activeId) {
-  if (!skinRowBuilt && petsCatalog.length > 0) {
-    el.skinRow.innerHTML = '';
+function renderSkinGrid(activeId) {
+  if (!skinGridBuilt && petsCatalog.length > 0) {
+    el.skinGrid.innerHTML = '';
     for (const pet of petsCatalog) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -168,11 +191,11 @@ function renderSkinRow(activeId) {
         });
         if (res) showToast(`Pet: ${pet.name}`);
       });
-      el.skinRow.appendChild(btn);
+      el.skinGrid.appendChild(btn);
     }
-    skinRowBuilt = true;
+    skinGridBuilt = true;
   }
-  el.skinRow.querySelectorAll('.skin-btn').forEach((btn) => {
+  el.skinGrid.querySelectorAll('.skin-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.petId === activeId);
   });
 }
@@ -185,14 +208,17 @@ function renderApprovals(list) {
     return;
   }
   const first = list[0];
-  if (first.id === lastApprovalId) return; // keep typed deny note intact
+  if (first.id === lastApprovalId) return;
   lastApprovalId = first.id;
+
+  // Always jump back to main view when an approval needs attention.
+  if (settingsOpen) setSettingsView(false);
 
   el.approvalBox.classList.remove('hidden');
   el.approvalBox.innerHTML = `
-    <div class="card-head">
-      <span class="chip">${escapeHtml(first.toolName)}${first.isDemo ? ' · DEMO' : ''}</span>
-      <span class="muted-small">${list.length > 1 ? `+${list.length - 1} waiting` : 'Needs approval'}</span>
+    <div class="approval-head">
+      <span class="chip">${escapeHtml(first.toolName)}${first.isDemo ? ' · Demo' : ''}</span>
+      <span class="approval-meta">${list.length > 1 ? `+${list.length - 1} waiting` : 'Needs approval'}</span>
     </div>
     <div class="approval-detail">${escapeHtml(first.detail || first.label)}</div>
     <input id="deny-note" class="deny-note" type="text" placeholder="Optional note if denying…" />
@@ -200,7 +226,7 @@ function renderApprovals(list) {
       <button type="button" class="btn btn-allow" data-action="allow">Allow</button>
       <button type="button" class="btn btn-always" data-action="allow_session">Always</button>
       <button type="button" class="btn btn-deny" data-action="deny">Deny</button>
-      <button type="button" class="btn btn-app" data-action="ask">App ↗</button>
+      <button type="button" class="btn btn-app" data-action="ask">App</button>
     </div>
   `;
 
@@ -230,20 +256,19 @@ function applyState(next) {
 
   const active = pickSession(next);
   const agg = next.aggregate || { status: 'idle', statusText: 'Ready' };
-  const petMeta = petsCatalog.find((p) => p.id === next.settings?.petId);
+  const petId = next.settings?.petId || 'astro';
+  const petMeta = petsCatalog.find((p) => p.id === petId);
 
   el.dot.className = `dot ${active?.status || agg.status}`;
   el.title.textContent = active?.statusText || agg.statusText || 'Ready';
 
-  const meta = [petMeta?.name || next.settings?.petId || 'Astro-Neko'];
+  const meta = [petMeta?.name || petId];
   if (active?.model) meta.push(active.model);
   const tok = formatTokens(active?.tokens);
   if (tok) meta.push(tok);
   el.meta.textContent = meta.join(' · ');
 
-  el.btnMute.textContent = next.settings?.muted ? '✕' : '♪';
-
-  // Session tabs when multiple exist
+  // Session tabs
   const sessions = next.sessions || [];
   if (sessions.length > 1) {
     el.tabs.classList.remove('hidden');
@@ -280,17 +305,21 @@ function applyState(next) {
   }
 
   // Response / error / prompt
+  let hasContent = (next.pendingApprovals || []).length > 0;
   if (active?.lastResponse) {
+    hasContent = true;
     el.responseCard.classList.remove('hidden');
-    el.responseLabel.textContent = 'Latest Response';
+    el.responseLabel.textContent = 'Response';
     el.responseBody.innerHTML = renderMiniMarkdown(active.lastResponse);
     el.btnCopy.classList.remove('hidden');
   } else if (active?.errorText) {
+    hasContent = true;
     el.responseCard.classList.remove('hidden');
     el.responseLabel.textContent = 'Error';
     el.responseBody.innerHTML = renderMiniMarkdown(active.errorText);
     el.btnCopy.classList.add('hidden');
   } else if (active?.lastPrompt) {
+    hasContent = true;
     el.responseCard.classList.remove('hidden');
     el.responseLabel.textContent = 'Prompt';
     el.responseBody.innerHTML = renderMiniMarkdown(active.lastPrompt);
@@ -299,61 +328,77 @@ function applyState(next) {
     el.responseCard.classList.add('hidden');
   }
 
-  // Tool timeline
+  // Tool steps
   const tools = active?.recentTools || [];
   if (tools.length > 0) {
+    hasContent = true;
     el.activityCard.classList.remove('hidden');
     el.activityCount.textContent = String(tools.length);
     el.activityList.innerHTML = tools
       .slice(0, 8)
       .map(
-        (t) => `<div class="activity-item"><span>${escapeHtml(t.label)}</span><span class="st ${escapeHtml(t.status)}">${escapeHtml(t.status)}</span></div>`,
+        (t) => `<div class="activity-item"><span class="lbl">${escapeHtml(t.label)}</span><span class="st ${escapeHtml(t.status)}">${escapeHtml(t.status)}</span></div>`,
       )
       .join('');
   } else {
     el.activityCard.classList.add('hidden');
   }
 
-  // Gate mode
+  // Empty state
+  if (!hasContent) {
+    el.emptyState.classList.remove('hidden');
+    if (!petMeta || petMeta.format === 'builtin') {
+      el.emptyPetImg.src = window.renderPetThumbnailDataUrl(petId, 64);
+    } else {
+      el.emptyPetImg.src = `${apiBase}/api/pets/${encodeURIComponent(petId)}/sprite?token=${encodeURIComponent(token)}`;
+    }
+  } else {
+    el.emptyState.classList.add('hidden');
+  }
+
+  // Settings controls
+  const mode = next.settings?.gateMode || 'auto';
   el.gateSwitch.querySelectorAll('button[data-mode]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.mode === next.settings?.gateMode);
+    b.classList.toggle('active', b.dataset.mode === mode);
+  });
+  el.gateHint.textContent = GATE_HINTS[mode] || GATE_HINTS.auto;
+
+  const sc = next.settings?.shortcut ?? 'Alt+Shift+A';
+  el.shortcutPills.querySelectorAll('button[data-shortcut]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.shortcut === sc);
   });
 
-  // Shortcut select
-  el.shortcutSelect.value = next.settings?.shortcut ?? 'Alt+Shift+A';
+  el.btnMuteToggle.setAttribute('aria-pressed', String(!next.settings?.muted));
+  renderSkinGrid(petId);
 
-  // Skin row
-  renderSkinRow(next.settings?.petId || 'astro');
-
-  // Follow-up button mode
+  // Composer placeholder
   const busy = active && ['thinking', 'working', 'approval'].includes(active.status) && !active.isDemo;
-  el.followupBtn.textContent = busy ? 'Queue' : 'Send';
-  el.followupInput.placeholder = busy ? 'Queue next prompt…' : 'Ask Antigravity…';
+  el.followupBtn.title = busy ? 'Queue follow-up' : 'Send';
+  el.followupInput.placeholder = busy ? 'Queue next prompt…' : 'Message Antigravity…';
 }
 
-// Listeners
+// Header actions
 el.btnClose.addEventListener('click', () => window.petApi?.closePanel());
 el.btnFocus.addEventListener('click', () => window.petApi?.focusAntigravity());
-el.btnDemo.addEventListener('click', () => safeFetchJson(`${apiBase}/api/demo`, { method: 'POST', headers: headers() }));
-el.btnMute.addEventListener('click', () =>
-  safeFetchJson(`${apiBase}/api/settings`, {
-    method: 'POST',
-    headers: headers(true),
-    body: JSON.stringify({ muted: !state?.settings?.muted }),
-  }),
-);
+el.btnSettings.addEventListener('click', () => setSettingsView(!settingsOpen));
+
+// Main actions
 el.btnCopy.addEventListener('click', async () => {
   const active = pickSession(state || {});
   if (!active?.lastResponse) return;
   await window.petApi?.copyText(active.lastResponse);
-  showToast('Copied!');
+  showToast('Copied');
 });
 el.btnClearQueue.addEventListener('click', () => {
   const active = pickSession(state || {});
   const qs = active ? `?conversationId=${encodeURIComponent(active.id)}` : '';
   safeFetchJson(`${apiBase}/api/followup${qs}`, { method: 'DELETE', headers: headers() });
 });
+el.btnEmptyDemo.addEventListener('click', () =>
+  safeFetchJson(`${apiBase}/api/demo`, { method: 'POST', headers: headers() }),
+);
 
+// Settings actions
 el.gateSwitch.querySelectorAll('button[data-mode]').forEach((b) => {
   b.addEventListener('click', async () => {
     const res = await safeFetchJson(`${apiBase}/api/settings`, {
@@ -361,19 +406,38 @@ el.gateSwitch.querySelectorAll('button[data-mode]').forEach((b) => {
       headers: headers(true),
       body: JSON.stringify({ gateMode: b.dataset.mode }),
     });
-    if (res) showToast(`Gate: ${b.dataset.mode.toUpperCase()}`);
+    if (res) showToast(`Gate: ${b.dataset.mode}`);
   });
 });
 
-el.shortcutSelect.addEventListener('change', async () => {
-  const res = await safeFetchJson(`${apiBase}/api/settings`, {
+el.shortcutPills.querySelectorAll('button[data-shortcut]').forEach((b) => {
+  b.addEventListener('click', async () => {
+    const val = b.dataset.shortcut;
+    const res = await safeFetchJson(`${apiBase}/api/settings`, {
+      method: 'POST',
+      headers: headers(true),
+      body: JSON.stringify({ shortcut: val }),
+    });
+    if (res) showToast(val ? `Shortcut: ${val}` : 'Shortcut off');
+  });
+});
+
+el.btnMuteToggle.addEventListener('click', () =>
+  safeFetchJson(`${apiBase}/api/settings`, {
     method: 'POST',
     headers: headers(true),
-    body: JSON.stringify({ shortcut: el.shortcutSelect.value }),
-  });
-  if (res) showToast(el.shortcutSelect.value ? `Shortcut: ${el.shortcutSelect.value}` : 'Shortcut disabled');
+    body: JSON.stringify({ muted: !state?.settings?.muted }),
+  }),
+);
+
+el.btnDemo.addEventListener('click', async () => {
+  setSettingsView(false);
+  await safeFetchJson(`${apiBase}/api/demo`, { method: 'POST', headers: headers() });
 });
 
+el.btnHide.addEventListener('click', () => window.petApi?.hidePet());
+
+// Composer submit
 el.followupForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = el.followupInput.value.trim();
@@ -391,12 +455,15 @@ el.followupForm.addEventListener('submit', async (e) => {
   else if (data.mode === 'clipboard') {
     await window.petApi?.copyText(text);
     await window.petApi?.focusAntigravity();
-    showToast('Copied & focused Antigravity');
+    showToast('Copied & opened Antigravity');
   }
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') window.petApi?.closePanel();
+  if (e.key === 'Escape') {
+    if (settingsOpen) setSettingsView(false);
+    else window.petApi?.closePanel();
+  }
 });
 
 function connectEvents() {

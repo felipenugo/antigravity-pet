@@ -10,6 +10,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const pluginTarget = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'antigravity-pet');
 const dataDir = process.env.ANTIGRAVITY_PET_HOME || path.join(os.homedir(), '.antigravity-pet');
 const persistentAppDir = process.env.ANTIGRAVITY_PET_DIR || path.join(dataDir, 'app');
+const REPO_URL_RE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(\.git)?$/;
 const REPO_URL = process.env.ANTIGRAVITY_PET_REPO || 'https://github.com/felipenugo/antigravity-pet.git';
 const port = Number(process.env.ANTIGRAVITY_PET_PORT || 47821);
 const apiBase = `http://127.0.0.1:${port}`;
@@ -111,11 +112,11 @@ function isEphemeralNpxDir(dir) {
   return /[\\/]_npx[\\/]|[\\/]npm-cache[\\/]/i.test(dir);
 }
 
-function runSync(cmd, args, cwd) {
+function runSync(cmd, args, cwd, useShell = false) {
   const res = spawnSync(cmd, args, {
     cwd,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell: useShell,
   });
   return res.status === 0;
 }
@@ -157,12 +158,16 @@ async function cmdSetup(extraArgs = []) {
   let appRoot = repoRoot;
 
   if (isEphemeralNpxDir(repoRoot)) {
+    if (!REPO_URL_RE.test(REPO_URL)) {
+      console.error(`Invalid ANTIGRAVITY_PET_REPO URL: ${REPO_URL}`);
+      process.exit(1);
+    }
     console.log(`Setting up persistent copy in ${persistentAppDir}…`);
     if (fs.existsSync(path.join(persistentAppDir, '.git'))) {
-      runSync('git', ['-C', persistentAppDir, 'pull', '--ff-only'], persistentAppDir);
+      runSync('git', ['-C', persistentAppDir, 'pull', '--ff-only'], persistentAppDir, false);
     } else {
       fs.mkdirSync(path.dirname(persistentAppDir), { recursive: true });
-      if (!runSync('git', ['clone', REPO_URL, persistentAppDir], dataDir)) {
+      if (!runSync('git', ['clone', REPO_URL, persistentAppDir], dataDir, false)) {
         console.error(`Failed to clone ${REPO_URL}. Make sure git is installed.`);
         process.exit(1);
       }
@@ -172,7 +177,7 @@ async function cmdSetup(extraArgs = []) {
 
   if (!getElectronExecutable(appRoot)) {
     console.log('Installing dependencies…');
-    if (!runSync('npm', ['install', '--omit=dev'], appRoot)) {
+    if (!runSync('npm', ['install', '--omit=dev'], appRoot, process.platform === 'win32')) {
       console.error('npm install failed.');
       process.exit(1);
     }

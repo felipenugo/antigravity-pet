@@ -475,9 +475,53 @@ class PixelPetRenderer {
     this.doneUntil = 0;
     this.patUntil = 0;
     this.sparkles = [];
+    this.rafId = null;
+    this.timerId = null;
+    this.paused = Boolean(document.hidden);
+
     this.resize();
-    this.loop = this.loop.bind(this);
-    this.rafId = requestAnimationFrame(this.loop);
+    this.tick = this.tick.bind(this);
+    document.addEventListener('visibilitychange', () => {
+      this.paused = Boolean(document.hidden);
+      if (this.paused) this.stopSchedulers();
+      else this.scheduleNow();
+    });
+    this.scheduleNow();
+  }
+
+  stopSchedulers() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.timerId) {
+      clearTimeout(this.timerId);
+      this.timerId = null;
+    }
+  }
+
+  scheduleNow() {
+    if (this.paused) return;
+    this.stopSchedulers();
+    this.tick(performance.now());
+  }
+
+  needsSmoothLoop(now) {
+    if (this.sparkles.length > 0) return true;
+    if (this.status === 'approval') return true;
+    if (this.status === 'done' && now < this.doneUntil) return true;
+    if (now < this.patUntil) return true;
+    return false;
+  }
+
+  nextLowPowerDelay(now) {
+    if (this.status === 'working') return 320;
+    if (this.status === 'thinking') return 850;
+    if (this.status === 'sleeping') return 260;
+    if (now < this.blinkUntil) return Math.max(40, this.blinkUntil - now + 10);
+    const untilBlink = Math.max(120, this.nextBlinkAt - now);
+    const untilBreath = 3200 - (now % 3200) + 15;
+    return Math.min(untilBlink, untilBreath);
   }
 
   resize() {
@@ -506,18 +550,23 @@ class PixelPetRenderer {
         this.loadExternalSheet(petId, spriteUrl, cellWidth, cellHeight);
       }
     }
+    this.scheduleNow();
   }
 
   loadExternalSheet(id, url, cellW, cellH) {
     if (this.sheetCache.has(id)) {
       this.externalSheet = this.sheetCache.get(id);
+      this.scheduleNow();
       return;
     }
     const img = new Image();
     img.onload = () => {
       const entry = { id, img, cellW, cellH };
       this.sheetCache.set(id, entry);
-      if (this.petId === id) this.externalSheet = entry;
+      if (this.petId === id) {
+        this.externalSheet = entry;
+        this.scheduleNow();
+      }
     };
     img.src = url;
   }
@@ -525,6 +574,7 @@ class PixelPetRenderer {
   pat() {
     this.patUntil = performance.now() + 650;
     this.spawnSparkles(['#ff8fb3', '#7ce8ff'], 5);
+    this.scheduleNow();
   }
 
   spawnSparkles(colors, count) {
@@ -550,7 +600,6 @@ class PixelPetRenderer {
     if (this.status === 'approval') return Math.floor(now / 420) % 2 === 0 ? 'approval1' : 'approval2';
     if (this.status === 'done') {
       if (now < this.doneUntil) return 'done';
-      // After the brief celebration, rest calmly with rare blink.
       if (now > this.nextBlinkAt) {
         this.blinkUntil = now + 130;
         this.nextBlinkAt = now + 5200 + Math.random() * 3200;
@@ -569,8 +618,10 @@ class PixelPetRenderer {
     return Math.floor(now / 3200) % 2 === 0 ? 'idle' : 'idleBreathe';
   }
 
-  loop(now) {
-    const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+  tick(now) {
+    this.rafId = null;
+    this.timerId = null;
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
 
     const ctx = this.ctx;
@@ -593,7 +644,6 @@ class PixelPetRenderer {
       ctx.restore();
     }
 
-    // Draw sprite
     const hopY = this.status === 'done' && now < this.doneUntil ? -Math.abs(Math.sin((now - this.startTime) / 130)) * 5 : 0;
 
     if (this.externalSheet && this.externalSheet.img.complete) {
@@ -617,11 +667,9 @@ class PixelPetRenderer {
     } else {
       const pose = this.resolvePose(now);
       const sprite = getSpriteCanvas(this.petId, pose);
-      // Integer 3x scale (32 * 3 = 96px) for razor-sharp pixel art
       ctx.drawImage(sprite, 4, Math.round(2 + hopY), 96, 96);
     }
 
-    // Subtle sleeping zZz pixel indicator
     if (this.status === 'sleeping') {
       ctx.save();
       ctx.fillStyle = '#9aa6cf';
@@ -632,7 +680,6 @@ class PixelPetRenderer {
       ctx.restore();
     }
 
-    // Minimal sparkles (only after done or pat)
     for (let i = this.sparkles.length - 1; i >= 0; i--) {
       const sp = this.sparkles[i];
       sp.life += dt;
@@ -650,7 +697,12 @@ class PixelPetRenderer {
       ctx.restore();
     }
 
-    this.rafId = requestAnimationFrame(this.loop);
+    if (this.paused) return;
+    if (this.needsSmoothLoop(now)) {
+      this.rafId = requestAnimationFrame(this.tick);
+    } else {
+      this.timerId = setTimeout(() => this.tick(performance.now()), this.nextLowPowerDelay(now));
+    }
   }
 }
 

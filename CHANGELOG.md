@@ -3,6 +3,17 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-29
+
+### Fixed
+- Eliminated the Windows 11 white `Pet` title bar on the floating overlay (`type: 'toolbar'`, `roundedCorners: false`, `backgroundMaterial: 'none'`, `setShape`, empty `<title>`, popup menu without `{ window: petWin }`, and `app.disableHardwareAcceleration()`).
+
+### Changed
+- **Lower idle RAM & CPU:** lazy `panelWin` creation with 45 s auto-destroy on hide, disabled GPU process, V8 `--max-old-space-size=64`, and low-power `setTimeout` rendering while idle (uses `requestAnimationFrame` only for brief bursts).
+- **Redesigned Control Panel (`344×468`):** layered dark surfaces, inline SVG icons, main view vs. settings view, hero approval card, clickable shortcut pills, pill composer, and clean empty state.
+- **Security hardening:** loopback-only `lsEnv.address`, strict `resolveApproval` action enum (`400` on invalid), strict accelerator regex, `sandbox: true` + navigation lockdown on Electron windows, tightened CSP, `electron` binary validation in `mcp/server.mjs`, `shell: false` for `git` and `REPO_URL` allowlist in `bin/cli.mjs`, and CSP/Referrer headers on JSON responses.
+- Rewrote `README.md` in a concise developer voice with `# Antigravity Pet` title.
+
 ## [2.2.0] - 2026-12-29
 
 ### Added

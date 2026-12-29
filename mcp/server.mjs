@@ -70,8 +70,14 @@ async function getSnapshot() {
 
 function tryLaunchPet() {
   const info = readJson(path.join(DATA_DIR, 'install.json'));
-  if (!info?.electronPath || !info?.appPath || !fs.existsSync(info.electronPath)) {
-    return { ok: false, error: 'Pet install info not found. Start it once via `node bin/cli.mjs start`.' };
+  if (
+    !info?.electronPath ||
+    !info?.appPath ||
+    !/^electron(\.exe)?$/i.test(path.basename(info.electronPath)) ||
+    !fs.existsSync(info.electronPath) ||
+    !fs.existsSync(path.join(info.appPath, 'package.json'))
+  ) {
+    return { ok: false, error: 'Pet install info invalid or missing. Start it once via `node bin/cli.mjs start`.' };
   }
   const child = spawn(info.electronPath, [info.appPath], {
     detached: true,

@@ -52,6 +52,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   lastQuitAt: 0,
 });
 
+const SHORTCUT_RE = /^(?:(?:CommandOrControl|Ctrl|Control|Alt|Option|Shift|Super|Meta)\+){1,3}[A-Za-z0-9]$/;
+const LOOPBACK_ADDR_RE = /^(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}$/i;
+const VALID_APPROVAL_ACTIONS = new Set(['allow', 'allow_session', 'deny', 'ask']);
+
 function normalizeSettings(raw = {}) {
   const s = { ...DEFAULT_SETTINGS };
   if (VALID_GATE_MODES.has(raw.gateMode)) s.gateMode = raw.gateMode;
@@ -61,7 +65,9 @@ function normalizeSettings(raw = {}) {
   for (const key of ['muted', 'autoLaunch', 'launchAtLogin', 'notifications']) {
     if (typeof raw[key] === 'boolean') s[key] = raw[key];
   }
-  if (typeof raw.shortcut === 'string' && raw.shortcut.length <= 60) s.shortcut = raw.shortcut;
+  if (typeof raw.shortcut === 'string' && (raw.shortcut === '' || SHORTCUT_RE.test(raw.shortcut))) {
+    s.shortcut = raw.shortcut;
+  }
   if (raw.anchor && Number.isFinite(raw.anchor.x) && Number.isFinite(raw.anchor.y)) {
     s.anchor = { x: Math.round(raw.anchor.x), y: Math.round(raw.anchor.y) };
   }
@@ -110,6 +116,8 @@ function sendJson(res, statusCode, body) {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'",
+    'Referrer-Policy': 'no-referrer',
   });
   res.end(JSON.stringify(body));
 }
@@ -391,8 +399,11 @@ export function createPetServer(options = {}) {
   }
 
   function resolveApproval(id, action, reason = '') {
+    if (!VALID_APPROVAL_ACTIONS.has(action)) {
+      return { ok: false, error: 'invalid_action', status: 400 };
+    }
     const item = pendingApprovals.get(id);
-    if (!item) return { ok: false, error: 'approval_not_found' };
+    if (!item) return { ok: false, error: 'approval_not_found', status: 404 };
     clearTimeout(item.timer);
     pendingApprovals.delete(id);
 
@@ -510,7 +521,7 @@ export function createPetServer(options = {}) {
 
     const lsEnv = body?.lsEnv;
     if (lsEnv && typeof lsEnv === 'object') {
-      if (typeof lsEnv.address === 'string' && /^[\w.[\]:-]{3,80}$/.test(lsEnv.address)) ls.address = lsEnv.address;
+      if (typeof lsEnv.address === 'string' && LOOPBACK_ADDR_RE.test(lsEnv.address)) ls.address = lsEnv.address;
       if (typeof lsEnv.csrfToken === 'string' && lsEnv.csrfToken.length < 512) ls.csrfToken = lsEnv.csrfToken;
       if (typeof lsEnv.projectId === 'string' && lsEnv.projectId.length < 256) ls.projectId = lsEnv.projectId;
     }
@@ -823,8 +834,8 @@ export function createPetServer(options = {}) {
     if (method === 'POST' && pathname.startsWith('/api/approvals/')) {
       const id = decodeURIComponent(pathname.slice('/api/approvals/'.length));
       const body = await readJsonBody(req);
-      const result = resolveApproval(id, String(body?.action || 'allow'), String(body?.reason || ''));
-      return sendJson(res, result.ok ? 200 : 404, result);
+      const result = resolveApproval(id, String(body?.action || ''), String(body?.reason || ''));
+      return sendJson(res, result.ok ? 200 : (result.status || 404), result);
     }
 
     if (method === 'POST' && pathname === '/api/settings') {
