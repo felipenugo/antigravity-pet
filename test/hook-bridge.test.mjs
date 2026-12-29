@@ -45,6 +45,15 @@ test('hook-bridge fails open with explicit allow decision when pet server is off
   }
 });
 
+async function waitFor(predicate, timeoutMs = 3000, intervalMs = 20) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return predicate();
+}
+
 test('hook-bridge authenticates via token, shrinks large args, and handles approval', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agypet-bridge-live-'));
   const srv = createPetServer({
@@ -85,7 +94,8 @@ test('hook-bridge authenticates via token, shrinks large args, and handles appro
       env,
     );
 
-    await new Promise((r) => setTimeout(r, 120));
+    const appeared = await waitFor(() => srv.getPublicState().pendingApprovals.length === 1, 3000);
+    assert.equal(appeared, true, 'pending approval should arrive from hook-bridge');
     const state = srv.getPublicState();
     assert.equal(state.pendingApprovals.length, 1);
     assert.ok(state.pendingApprovals[0].args.Content.length < 2000, 'large Content arg should be shrunk');

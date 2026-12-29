@@ -93,6 +93,14 @@ if (manifest && typeof manifest === 'object') {
   if (pkg?.version && manifest.version !== pkg.version) {
     fail(`Version mismatch: plugin.json (${manifest.version}) !== package.json (${pkg.version})`);
   }
+  const mcpPanelPath = path.join(root, 'src', 'mcp-app', 'panel.js');
+  if (fs.existsSync(mcpPanelPath)) {
+    const panelSrc = fs.readFileSync(mcpPanelPath, 'utf8');
+    const verMatch = panelSrc.match(/new App\(\s*\{\s*name:\s*'Antigravity Pet',\s*version:\s*'([^']+)'/);
+    if (verMatch && verMatch[1] !== manifest.version) {
+      fail(`Version mismatch: src/mcp-app/panel.js (${verMatch[1]}) !== plugin.json (${manifest.version})`);
+    }
+  }
 }
 
 // 2. hooks.json (must sit at plugin root for native plugins)

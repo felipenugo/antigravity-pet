@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify & publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+      - name: Verify tag matches package.json & plugin.json
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG="$(node -p "require('./package.json').version")"
+          PLG="$(node -p "require('./plugin.json').version")"
+          if [ "$TAG" != "$PKG" ] || [ "$TAG" != "$PLG" ]; then
+            echo "Version mismatch: tag=$TAG package.json=$PKG plugin.json=$PLG"
+            exit 1
+          fi
+      - name: Install dev deps (skip Electron binary)
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Build, check, audit & test
+        run: |
+          npm run build
+          git diff --exit-code mcp/app.html
+          npm run check
+          npm audit --omit=dev --audit-level=high
+          npm test
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
