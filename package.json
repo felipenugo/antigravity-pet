@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "node ./scripts/build-mcp-app.mjs && node ./scripts/gen-tray-icon.mjs",
+    "studio": "node ./scripts/studio-server.mjs",
     "start": "node ./bin/cli.mjs start",
     "dev": "electron .",
     "check": "node ./scripts/check.mjs",

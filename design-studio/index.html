@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Antigravity Pet — 2D Design Studio</title>
+    <link rel="stylesheet" href="./studio.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="prism-star" aria-hidden="true">✦</span>
+          <div>
+            <h1>Antigravity Pet · 2D Design Studio</h1>
+            <p>Prototipo rápido de identidad Google / Gemini / Antigravity (48×48 pixel art)</p>
+          </div>
+        </div>
+        <button id="btn-export" class="export-btn" type="button">Exportar PNG Sheet</button>
+      </header>
+
+      <!-- Concept selector -->
+      <section class="toolbar">
+        <div class="group" id="concept-tabs"></div>
+        <div class="group" id="backdrop-tabs">
+          <button type="button" data-bg="dark" class="active">Antigravity Dark</button>
+          <button type="button" data-bg="codex">Junto a Codex</button>
+          <button type="button" data-bg="light">Escritorio Claro</button>
+          <button type="button" data-bg="checker">Transparencia</button>
+        </div>
+      </section>
+
+      <!-- Interactive Live Stage -->
+      <section id="stage" class="stage bg-dark">
+        <div id="single-view" class="single-view">
+          <div class="canvas-wrap" id="hero-wrap" title="Haz clic para acariciar">
+            <canvas id="hero-canvas"></canvas>
+            <div class="codex-ref" id="codex-ref" aria-label="Referencia escala Codex">
+              <div class="codex-silhouette">
+                <span class="c-eye l"></span>
+                <span class="c-eye r"></span>
+                <span class="c-badge">&gt;_</span>
+              </div>
+              <small>Ref. Codex</small>
+            </div>
+          </div>
+          <div class="concept-meta">
+            <span id="concept-tagline" class="tagline"></span>
+            <h2 id="concept-name"></h2>
+            <p id="concept-desc"></p>
+            <div id="swatches" class="swatches"></div>
+          </div>
+        </div>
+
+        <div id="compare-view" class="compare-view hidden"></div>
+      </section>
+
+      <!-- Animation & scale controls -->
+      <section class="controls-bar">
+        <div class="ctrl-block">
+          <span class="ctrl-label">Animación</span>
+          <div class="group" id="state-buttons">
+            <button type="button" data-state="idle" class="active">Idle</button>
+            <button type="button" data-state="sleeping">Sleep</button>
+            <button type="button" data-state="thinking">Think</button>
+            <button type="button" data-state="working">Work</button>
+            <button type="button" data-state="approval">Approval</button>
+            <button type="button" data-state="done">Done</button>
+            <button type="button" data-state="error">Error</button>
+            <button type="button" id="btn-pat">Pat ♥</button>
+            <button type="button" id="btn-auto">Auto Showcase</button>
+          </div>
+        </div>
+
+        <div class="ctrl-row-split">
+          <div class="ctrl-block">
+            <span class="ctrl-label">Escala</span>
+            <div class="group" id="scale-buttons">
+              <button type="button" data-scale="48">48px</button>
+              <button type="button" data-scale="84">84px (Codex)</button>
+              <button type="button" data-scale="96">96px</button>
+              <button type="button" data-scale="192" class="active">192px</button>
+            </div>
+          </div>
+          <div class="ctrl-block">
+            <span class="ctrl-label">Ritmo</span>
+            <div class="group" id="motion-buttons">
+              <button type="button" data-motion="calm" class="active">Calmado</button>
+              <button type="button" data-motion="lively">Vivo</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- All 11 poses side-by-side -->
+      <section class="sheet-card">
+        <div class="sheet-head">
+          <h3>Todas las poses y expresiones (48×48 @ 2×)</h3>
+          <span class="muted">Haz clic en cualquier pose para probarla arriba</span>
+        </div>
+        <div id="pose-strip" class="pose-strip"></div>
+      </section>
+    </main>
+
+    <script src="./concepts.js"></script>
+    <script src="./studio.js"></script>
+  </body>
+</html>
