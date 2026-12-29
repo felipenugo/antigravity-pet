@@ -1,8 +1,8 @@
 {
   "name": "antigravity-pet",
   "displayName": "Antigravity Pet",
-  "version": "1.0.0",
-  "description": "Floating desktop mascot companion with live status, inline tool approvals, response previews, and follow-up queueing.",
+  "version": "2.0.0",
+  "description": "Calm pixel-art floating desktop mascot with global shortcut, Antigravity sidebar panel, /pet command, Codex spritesheet support, and inline tool approvals.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "felipenugo",
@@ -16,9 +16,10 @@
   "keywords": [
     "pet",
     "companion",
+    "pixel-art",
     "overlay",
     "approvals",
-    "desktop",
+    "mcp-app",
     "mascot"
   ]
 }

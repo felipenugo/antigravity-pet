@@ -1,6 +1,6 @@
 {
   "name": "antigravity-pet",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Free, open-source floating desktop companion & native Antigravity plugin with live status, inline tool approvals, response previews, and follow-up prompt queueing.",
   "type": "module",
   "main": "src/main/main.mjs",
@@ -8,6 +8,7 @@
     "antigravity-pet": "./bin/cli.mjs"
   },
   "scripts": {
+    "build": "node ./scripts/build-mcp-app.mjs && node ./scripts/gen-tray-icon.mjs",
     "start": "node ./bin/cli.mjs start",
     "dev": "electron .",
     "check": "node ./scripts/check.mjs",
