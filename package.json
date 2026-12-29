@@ -1,12 +1,26 @@
 {
   "name": "antigravity-pet",
-  "version": "2.8.0",
+  "version": "2.8.1",
   "description": "Open-source floating pixel-art companion & native Antigravity plugin with live status, inline tool approvals, global shortcut, sidebar MCP App, and /pet command.",
   "type": "module",
   "main": "src/main/main.mjs",
   "bin": {
     "antigravity-pet": "./bin/cli.mjs"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "mcp/",
+    "scripts/",
+    "skills/",
+    "assets/",
+    "plugin.json",
+    "hooks.json",
+    "mcp_config.json",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md"
+  ],
   "scripts": {
     "build": "bun ./scripts/build-mcp-app.mjs && node ./scripts/gen-tray-icon.mjs",
     "studio": "node ./scripts/studio-server.mjs",
@@ -43,13 +57,13 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
-    "electron": "35.7.5"
+    "electron": "45.8.2"
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "2.2.0",
     "@types/node": "^26.6.12"
   },
   "allowScripts": {
-    "electron@35.7.5": true
+    "electron@45.8.2": true
   }
 }

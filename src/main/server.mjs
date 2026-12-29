@@ -11,7 +11,7 @@ import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.8.0';
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.8.1';
 
 const LEGACY_PET_MAP = {
   astroneko: 'astro',
