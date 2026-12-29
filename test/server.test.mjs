@@ -424,3 +424,61 @@ test('/api/snapshot routes snapshot command safely to onCommand handler', async 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('security hardening: rejects invalid approval action, invalid shortcut, and non-loopback lsEnv', async () => {
+  const dir = makeTempDir();
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  const tok = srv.token;
+
+  try {
+    // Unknown approval action must return 400 (never silently allow)
+    const badAct = await reqJson(`${base}/api/approvals/nonexistent`, {
+      method: 'POST',
+      token: tok,
+      body: { action: 'maybe_allow' },
+    });
+    assert.equal(badAct.status, 400);
+    assert.equal(badAct.json.error, 'invalid_action');
+
+    // Invalid shortcut accelerator is ignored cleanly
+    await reqJson(`${base}/api/settings`, {
+      method: 'POST',
+      token: tok,
+      body: { shortcut: 'not-a-valid-shortcut!!!' },
+    });
+    assert.equal(srv.getSettings().shortcut, 'Alt+Shift+A');
+
+    // Non-loopback lsEnv.address is rejected (SSRF protection)
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreInvocation',
+        payload: { conversationId: 'sec-1', invocationNum: 0 },
+        lsEnv: { address: 'evil.example.com:443', csrfToken: 'secret' },
+      },
+    });
+    assert.equal(srv.getPublicState().hasConversationApi, false);
+
+    // Loopback lsEnv.address is accepted
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: tok,
+      body: {
+        eventName: 'PreInvocation',
+        payload: { conversationId: 'sec-1', invocationNum: 0 },
+        lsEnv: { address: '127.0.0.1:5387', csrfToken: 'secret' },
+      },
+    });
+    assert.equal(srv.getPublicState().hasConversationApi, true);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

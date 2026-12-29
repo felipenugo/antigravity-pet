@@ -22,9 +22,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
 const PET_SIZE = 104;
-const PANEL_W = 360;
-const PANEL_H = 516;
+const PANEL_W = 344;
+const PANEL_H = 468;
 const GAP = 10;
+const PANEL_IDLE_DESTROY_MS = 45_000;
 
 // Enforce single floating pet instance.
 const gotLock = app.requestSingleInstanceLock();
@@ -33,11 +34,16 @@ if (!gotLock) {
   process.exit(0);
 }
 
-// Keep transparent windows crisp on Windows GPU drivers.
-app.commandLine.appendSwitch('disable-gpu-sandbox');
+// Low-RAM & Windows 11 DWM stability: eliminates the ~130 MB GPU process and
+// prevents DWM GPU-surface white title bar artifacts on transparent frameless windows.
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=64');
+app.commandLine.appendSwitch('disable-extensions');
+app.commandLine.appendSwitch('disable-background-networking');
 
 let petWin = null;
 let panelWin = null;
+let panelDestroyTimer = null;
 let tray = null;
 let petServer = null;
 let isQuitting = false;
@@ -45,9 +51,16 @@ let currentPort = Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
 let registeredShortcut = '';
 let lastPanelBlurAt = 0;
 
+function lockDownWebContents(win) {
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event) => {
+    event.preventDefault();
+  });
+}
+
 function clampPetPos(x, y) {
   const display = screen.getDisplayNearestPoint({ x, y }) || screen.getPrimaryDisplay();
-  const b = display.bounds; // Use full display bounds so the pet can sit at y = 0 right next to Codex!
+  const b = display.bounds; // Full display bounds so the pet can sit all the way at y = 0.
   return {
     x: Math.round(Math.max(b.x, Math.min(b.x + b.width - PET_SIZE, x))),
     y: Math.round(Math.max(b.y, Math.min(b.y + b.height - PET_SIZE, y))),
@@ -68,11 +81,9 @@ function positionPanelNextToPet() {
   const display = screen.getDisplayNearestPoint({ x: px + PET_SIZE / 2, y: py + PET_SIZE / 2 }) || screen.getPrimaryDisplay();
   const wa = display.workArea;
 
-  // Prefer horizontal right-alignment with the pet.
   let x = px + PET_SIZE - PANEL_W;
   x = Math.max(wa.x + 8, Math.min(wa.x + wa.width - PANEL_W - 8, x));
 
-  // Smart vertical placement: open BELOW when near the top of the screen, ABOVE when near the bottom.
   const spaceBelow = wa.y + wa.height - (py + PET_SIZE + GAP);
   const spaceAbove = py - GAP - wa.y;
   let y;
@@ -82,7 +93,80 @@ function positionPanelNextToPet() {
     y = py + PET_SIZE + GAP;
   }
   y = Math.max(wa.y + 8, Math.min(wa.y + wa.height - PANEL_H - 8, y));
-  panelWin.setPosition(Math.round(x), Math.round(y), false);
+  panelWin.setBounds({ x: Math.round(x), y: Math.round(y), width: PANEL_W, height: PANEL_H }, false);
+}
+
+function cancelPanelDestroyTimer() {
+  if (panelDestroyTimer) {
+    clearTimeout(panelDestroyTimer);
+    panelDestroyTimer = null;
+  }
+}
+
+function schedulePanelDestroy() {
+  cancelPanelDestroyTimer();
+  panelDestroyTimer = setTimeout(() => {
+    panelDestroyTimer = null;
+    if (panelWin && !panelWin.isDestroyed() && !panelWin.isVisible()) {
+      panelWin.destroy();
+      panelWin = null;
+    }
+  }, PANEL_IDLE_DESTROY_MS);
+}
+
+function ensurePanelWin() {
+  if (panelWin && !panelWin.isDestroyed()) return panelWin;
+
+  panelWin = new BrowserWindow({
+    title: '',
+    width: PANEL_W,
+    height: PANEL_H,
+    show: false,
+    transparent: true,
+    frame: false,
+    thickFrame: false,
+    hasShadow: false,
+    roundedCorners: false,
+    backgroundMaterial: 'none',
+    useContentSize: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  panelWin.removeMenu();
+  panelWin.setMenuBarVisibility(false);
+  panelWin.setAlwaysOnTop(true, 'screen-saver');
+  lockDownWebContents(panelWin);
+  panelWin.loadFile(path.resolve(__dirname, '../renderer/panel.html'));
+
+  panelWin.on('blur', () => {
+    const pending = petServer?.getPublicState()?.pendingApprovals?.length || 0;
+    if (pending === 0 && panelWin && !panelWin.isDestroyed()) {
+      lastPanelBlurAt = Date.now();
+      panelWin.hide();
+      schedulePanelDestroy();
+    }
+  });
+
+  panelWin.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      hidePanel();
+    }
+  });
+
+  return panelWin;
 }
 
 function showPet() {
@@ -93,7 +177,7 @@ function showPet() {
 }
 
 function hidePet() {
-  if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
+  hidePanel();
   if (petWin && !petWin.isDestroyed()) petWin.hide();
   refreshTray();
 }
@@ -109,21 +193,34 @@ function togglePet() {
 }
 
 function showPanel() {
-  if (!panelWin || panelWin.isDestroyed()) return;
+  cancelPanelDestroyTimer();
   showPet();
+  const win = ensurePanelWin();
   positionPanelNextToPet();
-  panelWin.show();
-  panelWin.focus();
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', () => {
+      if (!win.isDestroyed()) {
+        positionPanelNextToPet();
+        win.show();
+        win.focus();
+      }
+    });
+  } else {
+    win.show();
+    win.focus();
+  }
   petServer?.ackAll?.();
 }
 
 function hidePanel() {
-  if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
+  if (panelWin && !panelWin.isDestroyed() && panelWin.isVisible()) {
+    panelWin.hide();
+    schedulePanelDestroy();
+  }
 }
 
 function togglePanel() {
-  if (!panelWin || panelWin.isDestroyed()) return;
-  if (panelWin.isVisible()) {
+  if (panelWin && !panelWin.isDestroyed() && panelWin.isVisible()) {
     hidePanel();
     return;
   }
@@ -235,7 +332,7 @@ function buildTrayMenu() {
       click: () => {
         if (!petWin || petWin.isDestroyed()) return;
         const pos = getDefaultPetPos();
-        petWin.setPosition(pos.x, pos.y);
+        petWin.setBounds({ x: pos.x, y: pos.y, width: PET_SIZE, height: PET_SIZE }, false);
         petServer?.updateSettings({ anchor: { x: pos.x + PET_SIZE, y: pos.y + PET_SIZE } });
         if (panelWin?.isVisible()) positionPanelNextToPet();
       },
@@ -259,21 +356,27 @@ function refreshTray() {
   tray.setContextMenu(buildTrayMenu());
 }
 
-function createWindows() {
+function createPetWindow() {
   const s = petServer.getSettings();
   const initialPos = s.anchor
     ? clampPetPos(s.anchor.x - PET_SIZE, s.anchor.y - PET_SIZE)
     : getDefaultPetPos();
 
-  // Tight 104x104 pet window: zero giant hitbox, zero Windows ghost caption bar, drags all the way to y = 0!
+  // Tight 104x104 toolbar window: strips Windows 11 DWM caption bar and drags to y = 0.
   petWin = new BrowserWindow({
+    title: '',
     width: PET_SIZE,
     height: PET_SIZE,
     x: initialPos.x,
     y: initialPos.y,
+    type: process.platform === 'win32' ? 'toolbar' : undefined,
     transparent: true,
     frame: false,
     thickFrame: false,
+    hasShadow: false,
+    roundedCorners: false,
+    backgroundMaterial: 'none',
+    useContentSize: true,
     focusable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -281,62 +384,28 @@ function createWindows() {
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    hasShadow: false,
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
+      spellcheck: false,
     },
   });
+  petWin.removeMenu();
+  petWin.setMenuBarVisibility(false);
   petWin.setAlwaysOnTop(true, 'screen-saver');
+  if (process.platform === 'win32') {
+    petWin.setShape([{ x: 0, y: 0, width: PET_SIZE, height: PET_SIZE }]);
+  }
+  lockDownWebContents(petWin);
   petWin.loadFile(path.resolve(__dirname, '../renderer/pet.html'));
-
-  // Separate frosted-glass panel window that opens cleanly above or below the pet.
-  panelWin = new BrowserWindow({
-    width: PANEL_W,
-    height: PANEL_H,
-    show: false,
-    transparent: true,
-    frame: false,
-    thickFrame: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    resizable: false,
-    maximizable: false,
-    minimizable: false,
-    fullscreenable: false,
-    hasShadow: false,
-    backgroundColor: '#00000000',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-    },
-  });
-  panelWin.setAlwaysOnTop(true, 'screen-saver');
-  panelWin.loadFile(path.resolve(__dirname, '../renderer/panel.html'));
-
-  panelWin.on('blur', () => {
-    const pending = petServer?.getPublicState()?.pendingApprovals?.length || 0;
-    if (pending === 0 && !panelWin.isDestroyed()) {
-      lastPanelBlurAt = Date.now();
-      panelWin.hide();
-    }
-  });
 
   petWin.on('close', (e) => {
     if (!isQuitting) {
       e.preventDefault();
       hidePet();
-    }
-  });
-  panelWin.on('close', (e) => {
-    if (!isQuitting) {
-      e.preventDefault();
-      panelWin.hide();
     }
   });
 }
@@ -345,7 +414,6 @@ function createTray() {
   const iconPath = path.resolve(__dirname, '../../assets/tray-icon.png');
   const icon = nativeImage.createFromPath(iconPath);
   tray = new Tray(icon);
-  tray.setToolTip('Antigravity Pet (Alt+Shift+A)');
   refreshTray();
   tray.on('click', () => {
     if (!petWin?.isVisible()) showPet();
@@ -363,7 +431,7 @@ function registerIpc() {
     if (!petWin || petWin.isDestroyed()) return;
     const [cx, cy] = petWin.getPosition();
     const next = clampPetPos(cx + (delta?.dx || 0), cy + (delta?.dy || 0));
-    petWin.setPosition(next.x, next.y, false);
+    petWin.setBounds({ x: next.x, y: next.y, width: PET_SIZE, height: PET_SIZE }, false);
     if (panelWin?.isVisible()) positionPanelNextToPet();
   });
 
@@ -384,8 +452,9 @@ function registerIpc() {
   });
 
   ipcMain.on('pet:show-context-menu', () => {
-    if (!petWin || petWin.isDestroyed()) return;
-    buildTrayMenu().popup({ window: petWin });
+    // Do NOT pass `{ window: petWin }`: on Windows 11 it triggers WM_NCACTIVATE
+    // which can paint a white non-client title bar over a frameless transparent window.
+    buildTrayMenu().popup();
   });
 }
 
@@ -413,7 +482,10 @@ async function handleCommand(cmd) {
       safePetName = base;
     }
     const petImg = petWin && !petWin.isDestroyed() ? await petWin.webContents.capturePage() : null;
-    const panelImg = panelWin && !panelWin.isDestroyed() && panelWin.isVisible() ? await panelWin.webContents.capturePage() : null;
+    const panelImg =
+      panelWin && !panelWin.isDestroyed() && panelWin.isVisible()
+        ? await panelWin.webContents.capturePage()
+        : null;
     const saved = {};
     if (petImg) {
       const p = path.join(snapDir, safePetName);
@@ -455,7 +527,8 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
-  // Record install paths so hooks and MCP server can relaunch the pet cleanly.
+  Menu.setApplicationMenu(null);
+
   writeJsonAtomic(getInstallInfoPath(), {
     electronPath: process.execPath,
     appPath: REPO_ROOT,
@@ -477,7 +550,7 @@ app.whenReady().then(async () => {
   currentPort = await petServer.start();
 
   registerIpc();
-  createWindows();
+  createPetWindow();
   createTray();
 
   const s = petServer.getSettings();
@@ -493,11 +566,13 @@ app.whenReady().then(async () => {
 });
 
 app.on('will-quit', () => {
+  cancelPanelDestroyTimer();
   globalShortcut.unregisterAll();
 });
 
 app.on('before-quit', async () => {
   isQuitting = true;
+  cancelPanelDestroyTimer();
   if (petServer) {
     try {
       await petServer.stop();
