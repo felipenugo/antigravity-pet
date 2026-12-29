@@ -3,6 +3,16 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-29
+
+### Added
+- Root-level Antigravity plugin layout (`plugin.json`, `hooks.json`, `mcp_config.json`, `mcp/`, `skills/`, `scripts/hook-bridge.mjs`, `assets/logo.svg`) enabling direct installation via `agy plugin install https://github.com/felipenugo/antigravity-pet`.
+- Zero-clone installer command `npx -y github:felipenugo/antigravity-pet` (`cmdSetup` in `bin/cli.mjs`) that sets up a persistent copy in `~/.antigravity-pet/app`, registers the plugin, and launches the floating pet.
+- Official `$schema` and `suggestedPrompts` in `plugin.json`.
+
+### Changed
+- Rewrote `README.md` into a concise, visual, `better-claude`-inspired layout focused on zero-clone install commands and clean feature tables.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added

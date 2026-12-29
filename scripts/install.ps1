@@ -7,7 +7,7 @@
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "==> Installing Antigravity Pet v2 (€0, open-source)" -ForegroundColor Cyan
+Write-Host "==> Installing Antigravity Pet v2" -ForegroundColor Cyan
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   throw "Node.js 20+ is required. Install it from https://nodejs.org/"

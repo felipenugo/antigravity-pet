@@ -2,16 +2,28 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
-const pluginSrc = path.join(repoRoot, 'plugin');
 const pluginTarget = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'antigravity-pet');
 const dataDir = process.env.ANTIGRAVITY_PET_HOME || path.join(os.homedir(), '.antigravity-pet');
+const persistentAppDir = process.env.ANTIGRAVITY_PET_DIR || path.join(dataDir, 'app');
+const REPO_URL = process.env.ANTIGRAVITY_PET_REPO || 'https://github.com/felipenugo/antigravity-pet.git';
 const port = Number(process.env.ANTIGRAVITY_PET_PORT || 47821);
 const apiBase = `http://127.0.0.1:${port}`;
+
+// Root-level plugin entries copied into ~/.gemini/config/plugins/antigravity-pet.
+const PLUGIN_ENTRIES = [
+  'plugin.json',
+  'hooks.json',
+  'mcp_config.json',
+  'assets/logo.svg',
+  'scripts/hook-bridge.mjs',
+  'mcp',
+  'skills',
+];
 
 function readToken() {
   try {
@@ -38,30 +50,7 @@ function copyDirRecursive(src, dest) {
   }
 }
 
-function getElectronExecutable() {
-  const distDir = path.join(repoRoot, 'node_modules', 'electron', 'dist');
-  const rel =
-    process.platform === 'win32'
-      ? 'electron.exe'
-      : process.platform === 'darwin'
-        ? 'Electron.app/Contents/MacOS/Electron'
-        : 'electron';
-  const candidate = path.join(distDir, rel);
-  return fs.existsSync(candidate) ? candidate : null;
-}
-
-function saveInstallInfo() {
-  const electronPath = getElectronExecutable();
-  if (!electronPath) return;
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(dataDir, 'install.json'),
-    JSON.stringify({ electronPath, appPath: repoRoot, updatedAt: Date.now() }, null, 2),
-    'utf8',
-  );
-}
-
-function removeStaleFiles(srcDir, destDir) {
+function removeStaleInDir(srcDir, destDir) {
   if (!fs.existsSync(destDir)) return;
   for (const entry of fs.readdirSync(destDir, { withFileTypes: true })) {
     const srcPath = path.join(srcDir, entry.name);
@@ -73,17 +62,139 @@ function removeStaleFiles(srcDir, destDir) {
         // Ignore locked files on Windows when Antigravity holds an MCP handle open.
       }
     } else if (entry.isDirectory()) {
-      removeStaleFiles(srcPath, destPath);
+      removeStaleInDir(srcPath, destPath);
     }
   }
 }
 
-async function cmdInstall() {
-  copyDirRecursive(pluginSrc, pluginTarget);
-  removeStaleFiles(pluginSrc, pluginTarget);
-  saveInstallInfo();
-  console.log(`Installed Antigravity Pet v2 plugin to: ${pluginTarget}`);
-  console.log('Includes: lifecycle hooks, Antigravity sidebar/side-pane MCP App, and /pet command.');
+function installPluginFrom(sourceRoot) {
+  fs.mkdirSync(pluginTarget, { recursive: true });
+  for (const rel of PLUGIN_ENTRIES) {
+    const src = path.join(sourceRoot, rel);
+    const dest = path.join(pluginTarget, rel);
+    if (!fs.existsSync(src)) continue;
+    const stat = fs.statSync(src);
+    if (stat.isDirectory()) {
+      copyDirRecursive(src, dest);
+      removeStaleInDir(src, dest);
+    } else {
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(src, dest);
+    }
+  }
+}
+
+function getElectronExecutable(appRoot = repoRoot) {
+  const distDir = path.join(appRoot, 'node_modules', 'electron', 'dist');
+  const rel =
+    process.platform === 'win32'
+      ? 'electron.exe'
+      : process.platform === 'darwin'
+        ? 'Electron.app/Contents/MacOS/Electron'
+        : 'electron';
+  const candidate = path.join(distDir, rel);
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
+function saveInstallInfo(appRoot = repoRoot) {
+  const electronPath = getElectronExecutable(appRoot);
+  if (!electronPath) return;
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dataDir, 'install.json'),
+    JSON.stringify({ electronPath, appPath: appRoot, updatedAt: Date.now() }, null, 2),
+    'utf8',
+  );
+}
+
+function isEphemeralNpxDir(dir) {
+  return /[\\/]_npx[\\/]|[\\/]npm-cache[\\/]/i.test(dir);
+}
+
+function runSync(cmd, args, cwd) {
+  const res = spawnSync(cmd, args, {
+    cwd,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  return res.status === 0;
+}
+
+function ensureElectronBinary(appRoot) {
+  if (getElectronExecutable(appRoot)) return true;
+  const installJs = path.join(appRoot, 'node_modules', 'electron', 'install.js');
+  if (fs.existsSync(installJs)) {
+    spawnSync(process.execPath, [installJs], { cwd: appRoot, stdio: 'inherit' });
+  }
+  if (getElectronExecutable(appRoot)) return true;
+
+  // Fallback for Windows + Node 24/26 where extract-zip may exit before finishing.
+  if (process.platform === 'win32') {
+    const ps = [
+      `$zip = Get-ChildItem -Recurse -Path "$env:LOCALAPPDATA\\electron\\Cache" -Filter "electron-*-win32-*.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1`,
+      `if (-not $zip) { exit 1 }`,
+      `Remove-Item -Recurse -Force "node_modules\\electron\\dist" -ErrorAction SilentlyContinue`,
+      `Expand-Archive -Path $zip.FullName -DestinationPath "node_modules\\electron\\dist" -Force`,
+      `Set-Content -Path "node_modules\\electron\\path.txt" -Value "electron.exe" -NoNewline`,
+    ].join('; ');
+    spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      cwd: appRoot,
+      stdio: 'inherit',
+    });
+  }
+  return Boolean(getElectronExecutable(appRoot));
+}
+
+async function cmdInstall(appRoot = repoRoot) {
+  installPluginFrom(appRoot);
+  saveInstallInfo(appRoot);
+  console.log(`Installed Antigravity Pet plugin to: ${pluginTarget}`);
+  console.log('Includes: lifecycle hooks, sidebar/side-pane MCP App, and /pet command.');
+}
+
+async function cmdSetup(extraArgs = []) {
+  const noStart = extraArgs.includes('--no-start');
+  let appRoot = repoRoot;
+
+  if (isEphemeralNpxDir(repoRoot)) {
+    console.log(`Setting up persistent copy in ${persistentAppDir}…`);
+    if (fs.existsSync(path.join(persistentAppDir, '.git'))) {
+      runSync('git', ['-C', persistentAppDir, 'pull', '--ff-only'], persistentAppDir);
+    } else {
+      fs.mkdirSync(path.dirname(persistentAppDir), { recursive: true });
+      if (!runSync('git', ['clone', REPO_URL, persistentAppDir], dataDir)) {
+        console.error(`Failed to clone ${REPO_URL}. Make sure git is installed.`);
+        process.exit(1);
+      }
+    }
+    appRoot = persistentAppDir;
+  }
+
+  if (!getElectronExecutable(appRoot)) {
+    console.log('Installing dependencies…');
+    if (!runSync('npm', ['install', '--omit=dev'], appRoot)) {
+      console.error('npm install failed.');
+      process.exit(1);
+    }
+    if (!ensureElectronBinary(appRoot)) {
+      console.error('Could not download Electron binary. Check your connection or proxy settings.');
+      process.exit(1);
+    }
+  }
+
+  if (!fs.existsSync(path.join(appRoot, 'assets', 'tray-icon.png'))) {
+    spawnSync(process.execPath, [path.join(appRoot, 'scripts', 'gen-tray-icon.mjs')], {
+      cwd: appRoot,
+      stdio: 'inherit',
+    });
+  }
+
+  await cmdInstall(appRoot);
+
+  if (!noStart) {
+    await cmdStart(['--detached'], appRoot);
+  }
+  console.log('Ready! Press Alt+Shift+A anytime to show/hide, or type /pet inside Antigravity.');
 }
 
 async function cmdUninstall() {
@@ -150,15 +261,15 @@ async function cmdDemo() {
   }
 }
 
-async function cmdStart(extraArgs = []) {
-  const electronExe = getElectronExecutable();
+async function cmdStart(extraArgs = [], appRoot = repoRoot) {
+  const electronExe = getElectronExecutable(appRoot);
   if (!electronExe) {
-    console.error('Electron binary not found. Run `npm install` (or `node node_modules/electron/install.js`).');
+    console.error('Electron binary not found. Run `npm install` (or `npx -y github:felipenugo/antigravity-pet`).');
     process.exit(1);
   }
-  saveInstallInfo();
+  saveInstallInfo(appRoot);
   const detached = extraArgs.includes('--detached');
-  const childArgs = [repoRoot, ...extraArgs.filter((a) => a !== '--detached')];
+  const childArgs = [appRoot, ...extraArgs.filter((a) => a !== '--detached')];
   const child = spawn(electronExe, childArgs, {
     detached,
     stdio: detached ? 'ignore' : 'inherit',
@@ -173,15 +284,17 @@ async function cmdStart(extraArgs = []) {
 }
 
 function cmdHelp() {
-  console.log(`Antigravity Pet v2 CLI
+  console.log(`Antigravity Pet CLI
 
 Usage:
+  npx -y github:felipenugo/antigravity-pet   Zero-clone install & launch
   antigravity-pet <command>
 
 Commands:
+  setup [--no-start]            Install deps, register plugin, and launch pet
   start [--demo] [--detached]   Launch the floating desktop companion
   show | hide | toggle          Control floating pet visibility
-  install                       Install plugin (hooks + MCP sidebar + /pet) to ~/.gemini/config/plugins/antigravity-pet
+  install                       Install/update plugin in ~/.gemini/config/plugins/antigravity-pet
   uninstall                     Remove the installed plugin
   status                        Show plugin installation and live pet status
   demo                          Trigger an interactive demo on the running pet
@@ -189,9 +302,22 @@ Commands:
 `);
 }
 
-const [, , command = 'help', ...rest] = process.argv;
+const [, , command, ...rest] = process.argv;
+
+if (!command) {
+  // Running `npx -y github:felipenugo/antigravity-pet` with no args sets up & launches automatically.
+  if (isEphemeralNpxDir(repoRoot)) {
+    await cmdSetup(rest);
+  } else {
+    cmdHelp();
+  }
+  process.exit(0);
+}
 
 switch (command) {
+  case 'setup':
+    await cmdSetup(rest);
+    break;
   case 'install':
     await cmdInstall();
     break;

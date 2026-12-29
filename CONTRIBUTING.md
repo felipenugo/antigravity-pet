@@ -1,6 +1,6 @@
 # Contributing to Antigravity Pet
 
-Thanks for helping make **Antigravity Pet** even better! It is a **€0, MIT-licensed** open-source project built with minimal dependencies.
+Thanks for helping make **Antigravity Pet** even better! It is an open-source, MIT-licensed project built with minimal dependencies.
 
 ## Development Setup
 
