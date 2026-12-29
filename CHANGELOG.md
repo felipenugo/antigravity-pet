@@ -3,6 +3,16 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-29
+
+### Fixed
+- **Windows click-to-focus bug:** removed `SwitchToThisWindow` (which minimized/deactivated Antigravity when already foreground) and replaced it with safe `GetForegroundWindow` + `AttachThreadInput` + `BringWindowToTop` + `SetForegroundWindow`.
+- **Quick New Chat end-to-end:** seeded in-memory Language Server credentials via `initialLsEnv` and `POST /api/ls-env` (synced from `mcp/server.mjs`), omitted `outside-of-project`, retried once without `projectId` on failure, and fixed the lazy `panelWin` cold-open mode race via `initialMode` + top-level `onPanelMode`.
+
+### Changed
+- **Expressive pixel-art animations:** replaced the generic `#status-dot` circle with handcrafted pixel-art action props and 4-frame animations across Astro-Neko, Nova Fox, and Byte Owl — holographic typing mini-terminal when `working`, pixel thought cloud + pulsing Gemini star when `thinking`, bobbing amber `!` badge on `approval`, victory pose + unread sparkle on `done`, pixel sweat-drop on `error`, and crisp pixel `zZ` on `sleeping` — keeping `idle` calm and low-power.
+- **Hover dock Mute toggle:** replaced the Approval Gate dock icon with a 1-click Mute / Unmute Chimes speaker button.
+
 ## [2.4.0] - 2026-12-29
 
 ### Added

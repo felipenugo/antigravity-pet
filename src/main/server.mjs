@@ -182,6 +182,26 @@ export function createPetServer(options = {}) {
   // Credentials for ConversationService, kept in memory only (never persisted).
   const ls = { address: '', csrfToken: '', projectId: '' };
 
+  function updateLsEnv(lsEnv) {
+    if (!lsEnv || typeof lsEnv !== 'object') return false;
+    let changed = false;
+    if (typeof lsEnv.address === 'string' && LOOPBACK_ADDR_RE.test(lsEnv.address)) {
+      ls.address = lsEnv.address;
+      changed = true;
+    }
+    if (typeof lsEnv.csrfToken === 'string' && lsEnv.csrfToken.length > 0 && lsEnv.csrfToken.length < 512) {
+      ls.csrfToken = lsEnv.csrfToken;
+      changed = true;
+    }
+    if (typeof lsEnv.projectId === 'string' && lsEnv.projectId.length < 256) {
+      ls.projectId = lsEnv.projectId;
+      changed = true;
+    }
+    return changed;
+  }
+
+  if (options.initialLsEnv) updateLsEnv(options.initialLsEnv);
+
   let soundSeq = 0;
   let soundCue = null;
   let lastActivityAt = Date.now();
@@ -519,12 +539,7 @@ export function createPetServer(options = {}) {
     const eventName = String(body?.eventName || body?.payload?.hookEventName || '');
     const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
 
-    const lsEnv = body?.lsEnv;
-    if (lsEnv && typeof lsEnv === 'object') {
-      if (typeof lsEnv.address === 'string' && LOOPBACK_ADDR_RE.test(lsEnv.address)) ls.address = lsEnv.address;
-      if (typeof lsEnv.csrfToken === 'string' && lsEnv.csrfToken.length < 512) ls.csrfToken = lsEnv.csrfToken;
-      if (typeof lsEnv.projectId === 'string' && lsEnv.projectId.length < 256) ls.projectId = lsEnv.projectId;
-    }
+    updateLsEnv(body?.lsEnv);
 
     const session = getSession(payload.conversationId);
     if (session.isDemo) session.isDemo = false;
@@ -626,9 +641,11 @@ export function createPetServer(options = {}) {
 
   async function createNewConversation(text) {
     if (ls.address && ls.csrfToken && fetchImpl) {
-      try {
+      const postCreate = async (includeProject) => {
         const reqBody = { title: oneLine(text, 48), prompt: [{ text }] };
-        if (ls.projectId) reqBody.projectId = ls.projectId;
+        if (includeProject && ls.projectId && ls.projectId !== 'outside-of-project') {
+          reqBody.projectId = ls.projectId;
+        }
         const res = await fetchImpl(`http://${ls.address}/product.v1.ConversationService/CreateConversation`, {
           method: 'POST',
           headers: {
@@ -639,6 +656,13 @@ export function createPetServer(options = {}) {
           body: JSON.stringify(reqBody),
           signal: AbortSignal.timeout(6000),
         });
+        return { res, sentProject: Boolean(reqBody.projectId) };
+      };
+      try {
+        let { res, sentProject } = await postCreate(true);
+        if (!res.ok && sentProject) {
+          ({ res } = await postCreate(false));
+        }
         if (res.ok) {
           const data = await res.json();
           const id = data?.conversation?.id || '';
@@ -853,6 +877,13 @@ export function createPetServer(options = {}) {
       return sendJson(res, 200, { ok: true, settings: updateSettings(body) });
     }
 
+    if (method === 'POST' && pathname === '/api/ls-env') {
+      const body = await readJsonBody(req);
+      updateLsEnv(body);
+      broadcast();
+      return sendJson(res, 200, { ok: true, hasConversationApi: Boolean(ls.address && ls.csrfToken) });
+    }
+
     if (method === 'POST' && pathname === '/api/followup') {
       const body = await readJsonBody(req);
       const result = await handleFollowUp(body);
@@ -916,6 +947,7 @@ export function createPetServer(options = {}) {
       const cmd = { type: 'snapshot', path: body?.path };
       if (body?.hover) cmd.hover = true;
       if (typeof body?.panelMode === 'string' && body.panelMode) cmd.panelMode = body.panelMode;
+      if (typeof body?.previewStatus === 'string' && body.previewStatus) cmd.previewStatus = body.previewStatus;
       return sendJson(res, 200, await onCommand(cmd));
     }
 

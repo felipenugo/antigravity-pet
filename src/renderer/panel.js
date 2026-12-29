@@ -527,21 +527,25 @@ function connectEvents() {
   };
 }
 
+function applyPanelMode(mode) {
+  if (mode === 'new-chat') {
+    setNewChatMode(true);
+  } else if (mode === 'settings') {
+    setNewChatMode(false);
+    setSettingsView(true);
+  } else {
+    setNewChatMode(false);
+    setSettingsView(false);
+  }
+}
+
+window.petApi?.onPanelMode?.(applyPanelMode);
+
 async function init() {
   const boot = await window.petApi?.getBootstrap();
   if (boot?.port) apiBase = `http://127.0.0.1:${boot.port}`;
   if (boot?.token) token = boot.token;
-  window.petApi?.onPanelMode?.((mode) => {
-    if (mode === 'new-chat') {
-      setNewChatMode(true);
-    } else if (mode === 'settings') {
-      setNewChatMode(false);
-      setSettingsView(true);
-    } else {
-      setNewChatMode(false);
-      setSettingsView(false);
-    }
-  });
+  if (boot?.initialMode) applyPanelMode(boot.initialMode);
   try {
     const res = await fetch(`${apiBase}/api/pets`, { headers: headers() });
     if (res.ok) petsCatalog = (await res.json()).pets || [];

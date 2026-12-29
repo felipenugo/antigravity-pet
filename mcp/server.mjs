@@ -47,6 +47,24 @@ async function api(pathname, { method = 'GET', body } = {}) {
   return res.json();
 }
 
+async function syncLsEnv() {
+  const address = process.env.ANTIGRAVITY_LS_ADDRESS || '';
+  const csrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN || '';
+  if (!address || !csrfToken) return;
+  try {
+    await api('/api/ls-env', {
+      method: 'POST',
+      body: {
+        address,
+        csrfToken,
+        projectId: process.env.ANTIGRAVITY_PROJECT_ID || '',
+      },
+    });
+  } catch {
+    // Pet may be offline; ignore silently.
+  }
+}
+
 async function getSnapshot() {
   try {
     const [state, petsRes] = await Promise.all([api('/api/state'), api('/api/pets')]);
@@ -175,6 +193,7 @@ const TOOLS = [
 async function handleToolCall(name, args = {}) {
   try {
     if (name === 'open_pet_control' || name === 'pet_status') {
+      await syncLsEnv();
       const snap = await getSnapshot();
       const summary = snap.online
         ? `Antigravity Pet is online (${snap.state?.aggregate?.status || 'idle'} — ${snap.state?.aggregate?.statusText || 'Ready'}). Shortcut: ${snap.state?.settings?.shortcut || 'Alt+Shift+A'}.`
@@ -189,6 +208,7 @@ async function handleToolCall(name, args = {}) {
       const action = ['show', 'hide', 'toggle'].includes(args?.action) ? args.action : 'toggle';
       try {
         const res = await api('/api/window', { method: 'POST', body: { action } });
+        if (action !== 'hide') await syncLsEnv();
         const snap = await getSnapshot();
         return {
           content: [{ type: 'text', text: `Floating pet is now ${res.visible ? 'visible' : 'hidden'}.` }],
@@ -324,6 +344,7 @@ async function handleMessage(msg) {
 }
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+syncLsEnv();
 rl.on('line', (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;

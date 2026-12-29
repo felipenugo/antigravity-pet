@@ -1,9 +1,10 @@
 const hit = document.getElementById('pet-hit');
 const canvas = document.getElementById('pet-canvas');
-const dot = document.getElementById('status-dot');
 const dock = document.getElementById('quick-dock');
 const btnQChat = document.getElementById('btn-q-chat');
-const btnQGate = document.getElementById('btn-q-gate');
+const btnQMute = document.getElementById('btn-q-mute');
+const iconVolOn = document.getElementById('icon-vol-on');
+const iconVolOff = document.getElementById('icon-vol-off');
 const btnQPanel = document.getElementById('btn-q-panel');
 const renderer = new window.PixelPetRenderer(canvas);
 
@@ -11,10 +12,12 @@ let apiBase = 'http://127.0.0.1:47821';
 let token = '';
 let petsCatalog = [];
 let lastSoundSeq = 0;
-let currentGateMode = 'auto';
+let isMuted = false;
 let dockVisible = false;
 let hideDockTimer = null;
 let previewHover = false;
+let previewStatusOverride = '';
+let lastServerState = null;
 
 function setDockVisible(visible) {
   const next = Boolean(visible);
@@ -42,32 +45,20 @@ function scheduleHideDock() {
   }, 180);
 }
 
-function updateGateButton(mode) {
-  currentGateMode = mode || 'auto';
-  btnQGate.classList.toggle('gate-smart', currentGateMode === 'smart');
-  btnQGate.classList.toggle('gate-all', currentGateMode === 'all');
-  if (currentGateMode === 'smart') {
-    btnQGate.title = 'Gate: Smart (click for Auto)';
-  } else if (currentGateMode === 'all') {
-    btnQGate.title = 'Gate: All (click for Auto)';
-  } else {
-    btnQGate.title = 'Gate: Auto (click for Smart)';
-  }
-}
-
-function updateDot(agg, hasUnread) {
-  const s = agg?.status || 'idle';
-  if (s === 'idle' || s === 'sleeping' || (s === 'done' && !hasUnread)) {
-    dot.className = 'status-dot hidden';
-    return;
-  }
-  dot.className = `status-dot ${s}`;
+function updateMuteButton(muted) {
+  isMuted = Boolean(muted);
+  btnQMute.classList.toggle('is-muted', isMuted);
+  iconVolOn.classList.toggle('hidden', isMuted);
+  iconVolOff.classList.toggle('hidden', !isMuted);
+  btnQMute.title = isMuted ? 'Unmute chimes' : 'Mute chimes';
 }
 
 function applyState(state) {
   if (!state) return;
+  lastServerState = state;
   const muted = Boolean(state.settings?.muted);
   window.petSound.muted = muted;
+  updateMuteButton(muted);
   if (state.soundCue && state.soundCue.seq > lastSoundSeq) {
     lastSoundSeq = state.soundCue.seq;
     window.petSound.play(state.soundCue.type);
@@ -80,17 +71,18 @@ function applyState(state) {
       ? `${apiBase}/api/pets/${encodeURIComponent(petId)}/sprite?token=${encodeURIComponent(token)}`
       : '';
 
+  const hasUnread = (state.sessions || []).some((s) => !s.acknowledged && (s.status === 'done' || s.status === 'error'));
+  const displayStatus = previewStatusOverride || state.aggregate?.status || 'idle';
+
   renderer.setState({
     petId,
-    status: state.aggregate?.status || 'idle',
+    status: displayStatus,
+    hasUnread,
     spriteUrl,
     cellWidth: meta?.cellWidth || 192,
     cellHeight: meta?.cellHeight || 208,
   });
 
-  const hasUnread = (state.sessions || []).some((s) => !s.acknowledged && (s.status === 'done' || s.status === 'error'));
-  updateDot(state.aggregate, hasUnread);
-  updateGateButton(state.settings?.gateMode || 'auto');
   hit.title = `${state.aggregate?.statusText || 'Ready'} — Click: open Antigravity • Drag: move`;
 }
 
@@ -162,9 +154,9 @@ btnQChat.addEventListener('click', (e) => {
   window.petApi?.openPanel('new-chat');
 });
 
-btnQGate.addEventListener('click', async (e) => {
+btnQMute.addEventListener('click', async (e) => {
   e.stopPropagation();
-  const nextMode = currentGateMode === 'auto' ? 'smart' : 'auto';
+  const nextMuted = !isMuted;
   try {
     const res = await fetch(`${apiBase}/api/settings`, {
       method: 'POST',
@@ -172,11 +164,12 @@ btnQGate.addEventListener('click', async (e) => {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ gateMode: nextMode }),
+      body: JSON.stringify({ muted: nextMuted }),
     });
     if (res.ok) {
-      updateGateButton(nextMode);
-      window.petSound.play('pat');
+      updateMuteButton(nextMuted);
+      window.petSound.muted = nextMuted;
+      if (!nextMuted) window.petSound.play('pat');
     }
   } catch {
     // ignore
@@ -226,6 +219,17 @@ async function init() {
   window.petApi?.onPreviewHover?.((on) => {
     previewHover = Boolean(on);
     setDockVisible(previewHover);
+  });
+  window.petApi?.onPreviewState?.((st) => {
+    previewStatusOverride = st?.status || '';
+    if (lastServerState) applyState(lastServerState);
+    else {
+      renderer.setState({
+        petId: renderer.petId,
+        status: previewStatusOverride || 'idle',
+        hasUnread: previewStatusOverride === 'done',
+      });
+    }
   });
   await refreshPets();
   connectEvents();
