@@ -13,7 +13,7 @@ import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.9.1';
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.9.2';
 
 export const DEFAULT_PORT = 47821;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 285_000;

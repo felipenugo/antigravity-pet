@@ -15,7 +15,7 @@ const APP_HTML_PATH = process.env.ANTIGRAVITY_PET_APP_HTML || path.join(__dirnam
 const PORT = Number(process.env.ANTIGRAVITY_PET_PORT || 47821);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const DATA_DIR = process.env.ANTIGRAVITY_PET_HOME || path.join(os.homedir(), '.antigravity-pet');
-const PLUGIN_VERSION = readJson(path.join(__dirname, '..', 'plugin.json'))?.version || '2.9.1';
+const PLUGIN_VERSION = readJson(path.join(__dirname, '..', 'plugin.json'))?.version || '2.9.2';
 
 function readJson(file) {
   try {

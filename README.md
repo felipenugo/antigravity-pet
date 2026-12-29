@@ -1,5 +1,7 @@
 # Antigravity Pet
 
+[![CI](https://github.com/felipenugo/antigravity-pet/actions/workflows/ci.yml/badge.svg)](https://github.com/felipenugo/antigravity-pet/actions/workflows/ci.yml)
+
 A calm floating pixel-art companion for Google Antigravity.
 
 It sits next to Codex's pet, stays quiet while idle, and lets you check progress, approve or deny tool calls, read replies, and queue follow-ups without bringing Antigravity back to the front.

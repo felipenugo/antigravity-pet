@@ -3,6 +3,22 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.9.2] - 2026-12-29
+
+### Added
+
+- **GitHub release & dependency automation:** added `.github/workflows/release.yml` (verifies tag matches `package.json`/`plugin.json`, runs build/check/audit/tests, and publishes a GitHub Release with generated notes) and `.github/dependabot.yml` (weekly npm & GitHub Actions updates).
+- Added CI status badge to `README.md` and `src/mcp-app/panel.js` version-sync verification to `tools/validate-plugin.mjs`.
+
+### Changed
+
+- **Hardened CI pipeline (`.github/workflows/ci.yml`):** added least-privilege `permissions: contents: read`, `concurrency` cancellation, `timeout-minutes: 5`, committed bundle freshness check (`git diff --exit-code mcp/app.html`), `npm audit --omit=dev --audit-level=high`, and Node 20 + 22 coverage.
+- Updated `.github/PULL_REQUEST_TEMPLATE.md` for the `src/mcp-app/` layout and strict plugin checks.
+
+### Fixed
+
+- **Eliminated flaky Windows CI test:** replaced hardcoded `120ms` sleep in `test/hook-bridge.test.mjs` with bounded polling so slower CI runners never fail waiting for the spawned hook bridge.
+
 ## [2.9.1] - 2026-12-29
 
 ### Fixed
