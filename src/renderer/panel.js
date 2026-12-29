@@ -37,6 +37,9 @@ const el = {
   settingsToast: document.getElementById('settings-toast'),
   newChatBar: document.getElementById('new-chat-bar'),
   btnCancelNewChat: document.getElementById('btn-cancel-new-chat'),
+  idleChatBar: document.getElementById('idle-chat-bar'),
+  btnIdleContinue: document.getElementById('btn-idle-continue'),
+  btnIdleNew: document.getElementById('btn-idle-new'),
   followupForm: document.getElementById('followup-form'),
   followupInput: document.getElementById('followup-input'),
   followupBtn: document.getElementById('followup-btn'),
@@ -114,6 +117,16 @@ function shortLabel(s, max = 18) {
 }
 
 function syncComposerPlaceholder(active) {
+  const isExistingIdle =
+    !newChatMode &&
+    Boolean(active) &&
+    !active.isDemo &&
+    !['thinking', 'working', 'approval'].includes(active.status);
+
+  el.idleChatBar.classList.toggle('hidden', !isExistingIdle);
+  el.followupForm.classList.toggle('hidden', isExistingIdle);
+  if (isExistingIdle) return;
+
   if (newChatMode) {
     el.followupBtn.title = 'Start new chat';
     el.followupInput.placeholder = 'Ask anything to start a new chat…';
@@ -123,9 +136,6 @@ function syncComposerPlaceholder(active) {
   if (busy) {
     el.followupBtn.title = 'Queue follow-up';
     el.followupInput.placeholder = `Queue in ${shortLabel(active.title, 18)}`;
-  } else if (active && !active.isDemo) {
-    el.followupBtn.title = 'Copy & open in Antigravity';
-    el.followupInput.placeholder = `Copy to paste in Antigravity (or + new)`;
   } else {
     el.followupBtn.title = 'Start new chat';
     el.followupInput.placeholder = 'Start a new chat…';
@@ -517,6 +527,8 @@ el.btnCancelNewChat.addEventListener('click', () => setNewChatMode(false));
 el.btnBarNew.addEventListener('click', () => setNewChatMode(!newChatMode));
 el.btnBarBrowse.addEventListener('click', () => setPickerOpen(!pickerOpen));
 el.btnPickerClose.addEventListener('click', () => setPickerOpen(false));
+el.btnIdleContinue.addEventListener('click', () => window.petApi?.focusAntigravity());
+el.btnIdleNew.addEventListener('click', () => setNewChatMode(true));
 
 // Composer submit
 el.followupForm.addEventListener('submit', async (e) => {
