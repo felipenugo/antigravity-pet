@@ -1,172 +1,73 @@
 import http from 'node:http';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import crypto from 'node:crypto';
 import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
+import { READ_ONLY_TOOLS, sanitizeArgs, summarizeTool } from './tools.mjs';
+import { extractToken, isAllowedHost, loadOrCreateToken, tokensEqual } from './auth.mjs';
+import { getConfigPath, getTokenPath, readJsonSafe, writeJsonAtomic } from './paths.mjs';
 
 export const DEFAULT_PORT = 47821;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 285_000;
-export const MAX_RECENT_TOOLS = 24;
+export const MAX_RECENT_TOOLS = 30;
+export const MAX_SESSIONS = 12;
+export const MAX_RESPONSE_CHARS = 20_000;
+export const SLEEP_AFTER_MS = 10 * 60 * 1000;
+export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export const VALID_GATE_MODES = new Set(['auto', 'smart', 'all']);
-export const VALID_SKINS = new Set(['astroneko', 'lumi', 'ghosty']);
+export { READ_ONLY_TOOLS, summarizeTool };
 
-export const READ_ONLY_TOOLS = new Set([
-  'read_file',
-  'grep_search',
-  'find_by_name',
-  'list_dir',
-  'view_file',
-  'view_file_outline',
-  'view_code_item',
-  'update_focus',
-  'update_steps',
-  'list_resources',
-  'read_resource',
-  'search_web',
-  'list_plugin_accounts',
-  'search_marketplace',
-  'manage_task',
-  'manage_subagents',
-]);
+/** Higher wins when several conversations run at once. */
+const STATUS_PRIORITY = {
+  approval: 7,
+  working: 6,
+  thinking: 5,
+  error: 4,
+  done: 3,
+  idle: 2,
+  sleeping: 1,
+};
 
-export function getDefaultConfigPath() {
-  return path.join(os.homedir(), '.antigravity-pet', 'config.json');
-}
+export const DEFAULT_SETTINGS = Object.freeze({
+  gateMode: 'auto',
+  petId: 'astro',
+  muted: false,
+  shortcut: 'Alt+Shift+A',
+  autoLaunch: true,
+  launchAtLogin: true,
+  notifications: true,
+  anchor: null, // { x, y } = bottom-right corner of the pet window on screen
+  lastQuitAt: 0,
+});
 
-function loadConfig(configPath) {
-  const defaults = {
-    gateMode: 'auto',
-    skin: 'astroneko',
-    muted: false,
-    windowPos: null,
-  };
-  try {
-    if (!fs.existsSync(configPath)) return defaults;
-    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    return {
-      gateMode: VALID_GATE_MODES.has(raw.gateMode) ? raw.gateMode : defaults.gateMode,
-      skin: VALID_SKINS.has(raw.skin) ? raw.skin : defaults.skin,
-      muted: typeof raw.muted === 'boolean' ? raw.muted : defaults.muted,
-      windowPos:
-        raw.windowPos &&
-        typeof raw.windowPos.x === 'number' &&
-        typeof raw.windowPos.y === 'number'
-          ? { x: Math.round(raw.windowPos.x), y: Math.round(raw.windowPos.y) }
-          : null,
-    };
-  } catch {
-    return defaults;
+function normalizeSettings(raw = {}) {
+  const s = { ...DEFAULT_SETTINGS };
+  if (VALID_GATE_MODES.has(raw.gateMode)) s.gateMode = raw.gateMode;
+  // v1 used `skin`; keep users' choice working.
+  const pet = typeof raw.petId === 'string' ? raw.petId : typeof raw.skin === 'string' ? raw.skin : '';
+  if (/^[\w.:-]{1,80}$/.test(pet)) s.petId = pet === 'astroneko' ? 'astro' : pet;
+  for (const key of ['muted', 'autoLaunch', 'launchAtLogin', 'notifications']) {
+    if (typeof raw[key] === 'boolean') s[key] = raw[key];
   }
-}
-
-function saveConfig(configPath, config) {
-  try {
-    fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
-  } catch {
-    // non-fatal
+  if (typeof raw.shortcut === 'string' && raw.shortcut.length <= 60) s.shortcut = raw.shortcut;
+  if (raw.anchor && Number.isFinite(raw.anchor.x) && Number.isFinite(raw.anchor.y)) {
+    s.anchor = { x: Math.round(raw.anchor.x), y: Math.round(raw.anchor.y) };
   }
+  if (Number.isFinite(raw.lastQuitAt)) s.lastQuitAt = raw.lastQuitAt;
+  return s;
 }
 
-function truncate(str, max = 96) {
+function truncate(str, max) {
   if (typeof str !== 'string') return '';
-  const single = str.replace(/\s+/g, ' ').trim();
-  return single.length > max ? `${single.slice(0, max - 1)}…` : single;
+  return str.length > max ? `${str.slice(0, max - 1)}…` : str;
 }
 
-function baseName(filePath) {
-  if (typeof filePath !== 'string' || !filePath) return '';
-  return filePath.split(/[\\/]/).pop() || filePath;
+function oneLine(str, max = 80) {
+  return truncate(String(str || '').replace(/\s+/g, ' ').trim(), max);
 }
 
-/**
- * Turn an Antigravity tool call into a short label + icon category for the pet UI.
- */
-export function summarizeTool(name, args = {}) {
-  const toolName = String(name || 'tool');
-  const safeArgs = args && typeof args === 'object' ? args : {};
-
-  switch (toolName) {
-    case 'run_command': {
-      const cmd = safeArgs.toolSummary || safeArgs.CommandLine || '';
-      return {
-        label: cmd ? `Running: ${truncate(cmd, 42)}` : 'Running command',
-        detail: truncate(safeArgs.CommandLine || cmd || '', 320),
-        icon: 'terminal',
-      };
-    }
-    case 'write_file': {
-      const file = baseName(safeArgs.Path || safeArgs.TargetFile || '');
-      return {
-        label: file ? `Writing ${file}` : 'Writing file',
-        detail: safeArgs.Path || safeArgs.TargetFile || '',
-        icon: 'pencil',
-      };
-    }
-    case 'edit_file':
-    case 'replace_file_content':
-    case 'multi_replace_file_content': {
-      const file = baseName(safeArgs.Path || safeArgs.TargetFile || '');
-      return {
-        label: file ? `Editing ${file}` : 'Editing file',
-        detail: safeArgs.Path || safeArgs.TargetFile || '',
-        icon: 'pencil',
-      };
-    }
-    case 'read_file':
-    case 'view_file': {
-      const file = baseName(safeArgs.Path || safeArgs.AbsolutePath || '');
-      return {
-        label: file ? `Reading ${file}` : 'Reading file',
-        detail: safeArgs.Path || safeArgs.AbsolutePath || '',
-        icon: 'search',
-      };
-    }
-    case 'search_web': {
-      return {
-        label: safeArgs.query ? `Searching: ${truncate(safeArgs.query, 34)}` : 'Searching the web',
-        detail: safeArgs.query || '',
-        icon: 'globe',
-      };
-    }
-    case 'grep_search':
-    case 'find_by_name':
-    case 'list_dir': {
-      return {
-        label: 'Exploring workspace',
-        detail: truncate(JSON.stringify(safeArgs), 180),
-        icon: 'search',
-      };
-    }
-    case 'call_mcp_tool': {
-      const tool = safeArgs.ToolName || safeArgs.ServerName || 'MCP tool';
-      return {
-        label: `MCP: ${truncate(tool, 34)}`,
-        detail: `${safeArgs.ServerName || ''}${safeArgs.ToolName ? ` → ${safeArgs.ToolName}` : ''}`,
-        icon: 'wrench',
-      };
-    }
-    case 'invoke_subagent': {
-      return {
-        label: safeArgs.Role ? `Subagent: ${truncate(safeArgs.Role, 32)}` : 'Launching subagent',
-        detail: truncate(safeArgs.Prompt || '', 240),
-        icon: 'sparkle',
-      };
-    }
-    default: {
-      return {
-        label: truncate(toolName.replaceAll('_', ' '), 38),
-        detail: truncate(JSON.stringify(safeArgs), 240),
-        icon: 'wrench',
-      };
-    }
-  }
-}
-
-function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+function readJsonBody(req, maxBytes = 4 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -181,10 +82,7 @@ function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
     });
     req.on('end', () => {
       const text = Buffer.concat(chunks).toString('utf8').trim();
-      if (!text) {
-        resolve({});
-        return;
-      }
+      if (!text) return resolve({});
       try {
         resolve(JSON.parse(text));
       } catch (err) {
@@ -197,749 +95,824 @@ function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
 
 function sendJson(res, statusCode, body) {
   if (res.writableEnded || res.destroyed) return;
-  const json = JSON.stringify(body);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*',
+    'X-Content-Type-Options': 'nosniff',
   });
-  res.end(json);
+  res.end(JSON.stringify(body));
+}
+
+function createSession(id) {
+  const now = Date.now();
+  return {
+    id,
+    title: '',
+    titleSource: 'none', // none | prompt | antigravity
+    status: 'idle',
+    statusText: 'Ready',
+    currentTool: null,
+    recentTools: [],
+    lastPrompt: '',
+    lastResponse: '',
+    model: '',
+    tokens: { input: 0, output: 0, cacheRead: 0, total: 0 },
+    stepCount: 0,
+    errorText: '',
+    queuedFollowUp: '',
+    allowedTools: new Set(),
+    acknowledged: true,
+    isDemo: false,
+    startedAt: now,
+    turnStartedAt: 0,
+    updatedAt: now,
+  };
 }
 
 /**
- * Create the local Antigravity Pet bridge server and state engine.
+ * Local bridge server + state engine. Bound to 127.0.0.1 only and protected by a
+ * per-user token so that browsers cannot drive approvals or inject prompts.
  */
 export function createPetServer(options = {}) {
   const port = options.port ?? Number(process.env.ANTIGRAVITY_PET_PORT || DEFAULT_PORT);
   const host = '127.0.0.1';
-  const version = options.version || '1.0.0';
-  const configPath = options.configPath || getDefaultConfigPath();
+  const version = options.version || '2.0.0';
+  const configPath = options.configPath || getConfigPath();
+  const tokenPath = options.tokenPath || getTokenPath();
+  const token = options.token || loadOrCreateToken(tokenPath);
   const approvalTimeoutMs = options.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
   const focusFn = options.focusWindow || focusAntigravityWindow;
-  const onConfigChange = options.onConfigChange || (() => {});
+  const onSettingsChange = options.onSettingsChange || (() => {});
+  const onCommand = options.onCommand || (async () => ({ ok: false, error: 'unsupported' }));
+  const onNotify = options.onNotify || (() => {});
+  const getPets = options.getPets || (() => []);
+  const getPetSprite = options.getPetSprite || (() => null);
+  const fetchImpl = options.fetch || globalThis.fetch;
 
-  const config = loadConfig(configPath);
+  let settings = normalizeSettings(readJsonSafe(configPath, {}) || {});
+  let boundPort = port;
 
+  /** @type {Map<string, ReturnType<typeof createSession>>} */
+  const sessions = new Map();
+  /** @type {Map<string, any>} */
+  const pendingApprovals = new Map();
   /** @type {Set<http.ServerResponse>} */
   const sseClients = new Set();
+  const demoTimers = new Set();
 
-  /**
-   * In-memory only credentials for optional ConversationService CreateConversation.
-   * Never persisted to disk.
-   */
-  let lsCredentials = {
-    address: '',
-    csrfToken: '',
-    projectId: '',
-  };
+  // Credentials for ConversationService, kept in memory only (never persisted).
+  const ls = { address: '', csrfToken: '', projectId: '' };
 
-  /**
-   * Pending PreToolUse approvals waiting for user action in the pet UI.
-   * @type {Map<string, { id: string, toolName: string, args: object, label: string, detail: string, icon: string, conversationId: string, createdAt: number, isDemo?: boolean, resolve: (decision: object) => void, timer: NodeJS.Timeout | null }>}
-   */
-  const pendingApprovals = new Map();
+  let soundSeq = 0;
+  let soundCue = null;
+  let lastActivityAt = Date.now();
+  let broadcastQueued = false;
 
-  /** @type {Set<string>} */
-  const sessionAllowedTools = new Set();
+  function cue(type) {
+    soundSeq += 1;
+    soundCue = { type, seq: soundSeq };
+  }
 
-  /** @type {Array<ReturnType<typeof setTimeout>>} */
-  const demoTimers = [];
+  function getSession(id) {
+    const key = String(id || 'default');
+    let session = sessions.get(key);
+    if (!session) {
+      session = createSession(key);
+      sessions.set(key, session);
+      pruneSessions();
+    }
+    return session;
+  }
 
-  const state = {
-    status: 'idle', // idle | sleeping | thinking | working | approval | done | error
-    statusText: 'Ready to float',
-    currentTool: null, // { name, label, detail, icon }
-    recentTools: [], // [{ id, name, label, detail, icon, status, error?, at }]
-    lastPrompt: '',
-    lastResponse: '',
-    model: '',
-    tokens: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      total: 0,
-    },
-    stepCount: 0,
-    activeConversationId: '',
-    queuedFollowUp: '',
-    errorText: '',
-    lastEventAt: Date.now(),
-    soundCue: null, // { type, seq }
-    soundSeq: 0,
-    isDemo: false,
-  };
-
-  function clearDemoTimers() {
-    while (demoTimers.length) {
-      clearTimeout(demoTimers.pop());
+  function pruneSessions() {
+    const now = Date.now();
+    const hasPending = (id) => [...pendingApprovals.values()].some((a) => a.conversationId === id);
+    for (const [id, s] of sessions) {
+      if (now - s.updatedAt > SESSION_TTL_MS && !hasPending(id)) sessions.delete(id);
+    }
+    if (sessions.size > MAX_SESSIONS) {
+      const ordered = [...sessions.values()].sort((a, b) => a.updatedAt - b.updatedAt);
+      for (const s of ordered) {
+        if (sessions.size <= MAX_SESSIONS) break;
+        if (!hasPending(s.id)) sessions.delete(s.id);
+      }
     }
   }
 
-  function triggerSound(type) {
-    state.soundSeq += 1;
-    state.soundCue = { type, seq: state.soundSeq };
+  function touch(session) {
+    session.updatedAt = Date.now();
+    lastActivityAt = session.updatedAt;
+  }
+
+  function publicSession(s) {
+    return {
+      id: s.id,
+      title: s.title || (s.isDemo ? 'Demo' : 'Antigravity'),
+      status: s.status,
+      statusText: s.statusText,
+      currentTool: s.currentTool,
+      recentTools: s.recentTools,
+      lastPrompt: s.lastPrompt,
+      lastResponse: s.lastResponse,
+      model: s.model,
+      tokens: s.tokens,
+      stepCount: s.stepCount,
+      errorText: s.errorText,
+      queuedFollowUp: s.queuedFollowUp,
+      acknowledged: s.acknowledged,
+      isDemo: s.isDemo,
+      startedAt: s.startedAt,
+      turnStartedAt: s.turnStartedAt,
+      updatedAt: s.updatedAt,
+      allowedTools: [...s.allowedTools],
+    };
+  }
+
+  function computeAggregate(list) {
+    const now = Date.now();
+    if (pendingApprovals.size > 0) {
+      const first = pendingApprovals.values().next().value;
+      return { status: 'approval', statusText: first.label, sessionId: first.conversationId };
+    }
+    let best = null;
+    for (const s of list) {
+      const p = STATUS_PRIORITY[s.status] || 0;
+      if (!best || p > (STATUS_PRIORITY[best.status] || 0)) best = s;
+    }
+    if (!best) {
+      return {
+        status: now - lastActivityAt > SLEEP_AFTER_MS ? 'sleeping' : 'idle',
+        statusText: 'Ready',
+        sessionId: '',
+      };
+    }
+    const active = list.filter((s) => s.status === 'thinking' || s.status === 'working').length;
+    let status = best.status;
+    if ((status === 'idle' || status === 'done') && now - lastActivityAt > SLEEP_AFTER_MS) status = 'sleeping';
+    return { status, statusText: best.statusText, sessionId: best.id, activeCount: active };
   }
 
   function getPublicState() {
+    const list = [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    const aggregate = computeAggregate(list);
     return {
       version,
-      status: state.status,
-      statusText: state.statusText,
-      currentTool: state.currentTool,
-      pendingApprovals: Array.from(pendingApprovals.values()).map((a) => ({
+      aggregate,
+      sessions: list.map(publicSession),
+      pendingApprovals: [...pendingApprovals.values()].map((a) => ({
         id: a.id,
+        conversationId: a.conversationId,
+        sessionTitle: sessions.get(a.conversationId)?.title || '',
         toolName: a.toolName,
         args: a.args,
         label: a.label,
         detail: a.detail,
         icon: a.icon,
-        conversationId: a.conversationId,
         createdAt: a.createdAt,
+        expiresAt: a.createdAt + approvalTimeoutMs,
         isDemo: Boolean(a.isDemo),
       })),
-      recentTools: state.recentTools,
-      lastPrompt: state.lastPrompt,
-      lastResponse: state.lastResponse,
-      model: state.model,
-      tokens: state.tokens,
-      stepCount: state.stepCount,
-      activeConversationId: state.activeConversationId,
-      queuedFollowUp: state.queuedFollowUp,
-      errorText: state.errorText,
-      lastEventAt: state.lastEventAt,
-      soundCue: state.soundCue,
-      isDemo: state.isDemo,
-      gateMode: config.gateMode,
-      skin: config.skin,
-      muted: config.muted,
-      sessionAllowedTools: Array.from(sessionAllowedTools),
-      hasConversationApi: Boolean(lsCredentials.address && lsCredentials.csrfToken),
+      settings: { ...settings },
+      soundCue,
+      hasConversationApi: Boolean(ls.address && ls.csrfToken),
+      serverTime: Date.now(),
     };
   }
 
-  function broadcastState() {
-    const payload = `data: ${JSON.stringify(getPublicState())}\n\n`;
-    for (const res of sseClients) {
-      if (res.writableEnded || res.destroyed) {
-        sseClients.delete(res);
-        continue;
+  function broadcast() {
+    // Coalesce bursts of hook events into one SSE frame per tick.
+    if (broadcastQueued) return;
+    broadcastQueued = true;
+    setImmediate(() => {
+      broadcastQueued = false;
+      const frame = `data: ${JSON.stringify(getPublicState())}\n\n`;
+      for (const res of sseClients) {
+        if (res.writableEnded || res.destroyed) {
+          sseClients.delete(res);
+          continue;
+        }
+        try {
+          res.write(frame);
+        } catch {
+          sseClients.delete(res);
+        }
       }
-      try {
-        res.write(payload);
-      } catch {
-        sseClients.delete(res);
-      }
-    }
+    });
   }
 
-  function updateTranscriptMeta(payload, preParsedTranscript) {
+  function updateSettings(patch = {}) {
+    const merged = normalizeSettings({ ...settings, ...patch });
+    // normalizeSettings maps legacy keys; ignore unknown keys entirely.
+    settings = merged;
+    writeJsonAtomic(configPath, settings);
+    onSettingsChange({ ...settings });
+    broadcast();
+    return { ...settings };
+  }
+
+  const TRANSCRIPT_EVENTS = new Set(['SessionStart', 'PreInvocation', 'Stop']);
+
+  function applyTranscript(session, payload, transcript, eventName) {
+    // The hook bridge parses the transcript itself; only fall back to parsing here for
+    // older bridges, and never on per-tool events (that would re-read the file constantly).
     const tx =
-      preParsedTranscript && typeof preParsedTranscript === 'object'
-        ? preParsedTranscript
-        : payload?.transcriptPath
+      transcript && typeof transcript === 'object'
+        ? transcript
+        : transcript === undefined && TRANSCRIPT_EVENTS.has(eventName) && payload?.transcriptPath
           ? parseTranscript(payload.transcriptPath)
           : null;
 
-    if (payload?.lastUserInput && typeof payload.lastUserInput === 'string') {
-      const cleaned = cleanUserPrompt(payload.lastUserInput);
-      if (cleaned) state.lastPrompt = cleaned;
-    } else if (tx?.lastPrompt) {
-      state.lastPrompt = tx.lastPrompt;
+    const prompt =
+      typeof payload?.lastUserInput === 'string' && payload.lastUserInput
+        ? cleanUserPrompt(payload.lastUserInput)
+        : tx?.lastPrompt || '';
+    if (prompt) {
+      session.lastPrompt = truncate(prompt, 4000);
+      if (session.titleSource === 'none') {
+        session.title = oneLine(prompt, 64);
+        session.titleSource = 'prompt';
+      }
     }
+    if (tx?.lastResponse) session.lastResponse = truncate(tx.lastResponse, MAX_RESPONSE_CHARS);
+    if (tx?.model) session.model = tx.model;
+    else if (payload?.modelName && payload.modelName !== 'auto') session.model = String(payload.modelName);
+    if (tx?.tokens?.total > 0) session.tokens = tx.tokens;
+    if (tx?.stepCount > 0) session.stepCount = tx.stepCount;
+  }
 
-    if (tx?.lastResponse) {
-      state.lastResponse = tx.lastResponse;
-    }
-    if (tx?.model) {
-      state.model = tx.model;
-    } else if (payload?.modelName && payload.modelName !== 'auto') {
-      state.model = String(payload.modelName);
-    }
-    if (tx?.tokens && tx.tokens.total > 0) {
-      state.tokens = tx.tokens;
-    }
-    if (typeof tx?.stepCount === 'number' && tx.stepCount > 0) {
-      state.stepCount = tx.stepCount;
+  async function refreshTitleFromAntigravity(session) {
+    if (!ls.address || !ls.csrfToken || session.isDemo || !fetchImpl) return;
+    try {
+      const res = await fetchImpl(`http://${ls.address}/product.v1.ConversationService/GetConversation`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Connect-Protocol-Version': '1',
+          'x-antigravity-csrf-token': ls.csrfToken,
+        },
+        body: JSON.stringify({ conversationId: session.id }),
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const conv = data?.conversation || data;
+      const title = conv?.annotations?.title || conv?.state?.summary || '';
+      if (title) {
+        session.title = oneLine(title, 64);
+        session.titleSource = 'antigravity';
+        broadcast();
+      }
+    } catch {
+      // Best effort only.
     }
   }
 
-  function pushRecentTool(entry) {
-    state.recentTools.unshift(entry);
-    if (state.recentTools.length > MAX_RECENT_TOOLS) {
-      state.recentTools.length = MAX_RECENT_TOOLS;
-    }
+  function pushTool(session, entry) {
+    session.recentTools.unshift(entry);
+    if (session.recentTools.length > MAX_RECENT_TOOLS) session.recentTools.length = MAX_RECENT_TOOLS;
   }
 
-  function shouldGateTool(toolName) {
-    if (config.gateMode === 'auto') return false;
-    if (sessionAllowedTools.has(toolName)) return false;
-    if (config.gateMode === 'all') return true;
-    // smart mode: auto-allow read-only tools, gate mutating/command tools
+  function shouldGate(session, toolName) {
+    if (settings.gateMode === 'auto') return false;
+    if (session.allowedTools.has(toolName)) return false;
+    if (settings.gateMode === 'all') return true;
     return !READ_ONLY_TOOLS.has(toolName);
   }
 
   function resolveApproval(id, action, reason = '') {
     const item = pendingApprovals.get(id);
     if (!item) return { ok: false, error: 'approval_not_found' };
-
-    if (item.timer) clearTimeout(item.timer);
+    clearTimeout(item.timer);
     pendingApprovals.delete(id);
 
-    let decisionPayload = { decision: 'allow' };
-    if (action === 'allow_session') {
-      sessionAllowedTools.add(item.toolName);
-      decisionPayload = { decision: 'allow' };
-    } else if (action === 'deny') {
-      decisionPayload = {
-        decision: 'deny',
-        reason: reason.trim() || `Denied by user from Antigravity Pet (${item.toolName}).`,
-      };
-    } else if (action === 'ask') {
-      decisionPayload = {
-        decision: 'ask',
-        reason: 'Switched to Antigravity app for review.',
-      };
+    const session = getSession(item.conversationId);
+    let decision;
+    switch (action) {
+      case 'allow_session':
+        session.allowedTools.add(item.toolName);
+        decision = { decision: 'allow' };
+        break;
+      case 'deny':
+        decision = {
+          decision: 'deny',
+          reason: String(reason || '').trim() || `Denied by the user from Antigravity Pet (${item.toolName}).`,
+        };
+        break;
+      case 'ask':
+        decision = { decision: 'ask', reason: 'The user chose to review this in Antigravity.' };
+        break;
+      default:
+        decision = { decision: 'allow' };
     }
 
-    item.resolve(decisionPayload);
-
-    if (pendingApprovals.size === 0) {
-      state.status = action === 'deny' ? 'thinking' : 'working';
-      state.statusText =
-        action === 'deny' ? `Denied ${item.toolName}` : item.label;
+    item.resolve(decision);
+    if (![...pendingApprovals.values()].some((a) => a.conversationId === session.id)) {
+      session.status = decision.decision === 'deny' ? 'thinking' : 'working';
+      session.statusText = decision.decision === 'deny' ? `Denied ${item.label}` : item.label;
     }
-    state.lastEventAt = Date.now();
-    broadcastState();
-
-    if (action === 'ask') {
-      Promise.resolve(focusFn()).catch(() => {});
-    }
-
+    touch(session);
+    broadcast();
+    if (action === 'ask') Promise.resolve(focusFn()).catch(() => {});
     return { ok: true, id, action, toolName: item.toolName };
   }
 
-  function updateSettings(patch = {}) {
-    if (typeof patch.gateMode === 'string' && VALID_GATE_MODES.has(patch.gateMode)) {
-      config.gateMode = patch.gateMode;
-    }
-    if (typeof patch.skin === 'string' && VALID_SKINS.has(patch.skin)) {
-      config.skin = patch.skin;
-    }
-    if (typeof patch.muted === 'boolean') {
-      config.muted = patch.muted;
-    }
-    if (
-      patch.windowPos &&
-      typeof patch.windowPos.x === 'number' &&
-      typeof patch.windowPos.y === 'number'
-    ) {
-      config.windowPos = {
-        x: Math.round(patch.windowPos.x),
-        y: Math.round(patch.windowPos.y),
-      };
-    }
-    saveConfig(configPath, config);
-    onConfigChange({ ...config });
-    broadcastState();
-    return { ...config };
-  }
-
-  function handlePreToolUse(payload, res) {
+  function handlePreToolUse(session, payload, res) {
     const toolCall = payload?.toolCall || {};
     const toolName = String(toolCall.name || 'tool');
-    const toolArgs = toolCall.args || {};
-    const summary = summarizeTool(toolName, toolArgs);
+    const rawArgs = toolCall.args && typeof toolCall.args === 'object' ? toolCall.args : {};
+    const summary = summarizeTool(toolName, rawArgs);
     const toolId = String(toolCall.id || crypto.randomUUID());
+    const gated = shouldGate(session, toolName);
 
-    state.currentTool = {
-      name: toolName,
-      ...summary,
-    };
-
-    pushRecentTool({
+    session.currentTool = { name: toolName, ...summary };
+    pushTool(session, {
       id: toolId,
       name: toolName,
       label: summary.label,
       detail: summary.detail,
       icon: summary.icon,
-      status: shouldGateTool(toolName) ? 'pending' : 'running',
+      status: gated ? 'pending' : 'running',
       at: Date.now(),
     });
 
-    if (!shouldGateTool(toolName)) {
-      state.status = 'working';
-      state.statusText = summary.label;
-      state.lastEventAt = Date.now();
-      broadcastState();
+    if (!gated) {
+      session.status = 'working';
+      session.statusText = summary.label;
+      touch(session);
+      broadcast();
       sendJson(res, 200, { decision: 'allow' });
       return;
     }
 
     const approvalId = crypto.randomUUID();
-    state.status = 'approval';
-    state.statusText = `Needs approval: ${summary.label}`;
-    state.lastEventAt = Date.now();
-    triggerSound('approval');
+    session.status = 'approval';
+    session.statusText = `Needs approval · ${summary.label}`;
+    session.acknowledged = false;
+    touch(session);
+    cue('approval');
 
-    const cleanupOnDisconnect = () => {
-      const pending = pendingApprovals.get(approvalId);
-      if (!pending) return;
-      if (pending.timer) clearTimeout(pending.timer);
-      pendingApprovals.delete(approvalId);
-      if (pendingApprovals.size === 0 && state.status === 'approval') {
-        state.status = 'thinking';
-        state.statusText = 'Waiting...';
-      }
-      broadcastState();
+    const markTool = (status) => {
+      const t = session.recentTools.find((x) => x.id === toolId);
+      if (t) t.status = status;
     };
 
-    res.on('close', () => {
-      if (!res.writableEnded) {
-        cleanupOnDisconnect();
-      }
-    });
-
-    const timer = setTimeout(() => {
-      resolveApproval(approvalId, 'ask');
-    }, approvalTimeoutMs);
+    const timer = setTimeout(() => resolveApproval(approvalId, 'ask'), approvalTimeoutMs);
     timer.unref?.();
 
     pendingApprovals.set(approvalId, {
       id: approvalId,
+      conversationId: session.id,
       toolName,
-      args: toolArgs,
-      label: summary.label,
-      detail: summary.detail,
-      icon: summary.icon,
-      conversationId: String(payload?.conversationId || ''),
+      args: sanitizeArgs(rawArgs),
+      ...summary,
       createdAt: Date.now(),
       isDemo: false,
       timer,
-      resolve: (decisionPayload) => {
-        const recent = state.recentTools.find((t) => t.id === toolId);
-        if (recent) {
-          recent.status =
-            decisionPayload.decision === 'deny'
-              ? 'denied'
-              : decisionPayload.decision === 'ask'
-                ? 'app'
-                : 'running';
-        }
-        sendJson(res, 200, decisionPayload);
+      resolve: (decision) => {
+        markTool(decision.decision === 'deny' ? 'denied' : decision.decision === 'ask' ? 'app' : 'running');
+        sendJson(res, 200, decision);
       },
     });
 
-    broadcastState();
+    // If Antigravity cancels the turn it kills the hook process; drop the stale card.
+    res.on('close', () => {
+      if (res.writableEnded) return;
+      const pending = pendingApprovals.get(approvalId);
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      pendingApprovals.delete(approvalId);
+      markTool('cancelled');
+      if (session.status === 'approval') {
+        session.status = 'thinking';
+        session.statusText = 'Waiting…';
+      }
+      broadcast();
+    });
+
+    onNotify({ type: 'approval', sessionId: session.id, title: session.title, text: summary.label });
+    broadcast();
   }
 
-  function handleHookRequest(body, res) {
+  function handleHook(body, res) {
     const eventName = String(body?.eventName || body?.payload?.hookEventName || '');
-    const payload = body?.payload || {};
+    const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
+
     const lsEnv = body?.lsEnv;
-
     if (lsEnv && typeof lsEnv === 'object') {
-      if (typeof lsEnv.address === 'string' && lsEnv.address.trim()) {
-        lsCredentials.address = lsEnv.address.trim();
-      }
-      if (typeof lsEnv.csrfToken === 'string' && lsEnv.csrfToken.trim()) {
-        lsCredentials.csrfToken = lsEnv.csrfToken.trim();
-      }
-      if (typeof lsEnv.projectId === 'string' && lsEnv.projectId.trim()) {
-        lsCredentials.projectId = lsEnv.projectId.trim();
-      }
+      if (typeof lsEnv.address === 'string' && /^[\w.[\]:-]{3,80}$/.test(lsEnv.address)) ls.address = lsEnv.address;
+      if (typeof lsEnv.csrfToken === 'string' && lsEnv.csrfToken.length < 512) ls.csrfToken = lsEnv.csrfToken;
+      if (typeof lsEnv.projectId === 'string' && lsEnv.projectId.length < 256) ls.projectId = lsEnv.projectId;
     }
 
-    if (payload.conversationId && typeof payload.conversationId === 'string') {
-      state.activeConversationId = payload.conversationId;
-    }
-
-    state.isDemo = false;
-    clearDemoTimers();
-    updateTranscriptMeta(payload, body?.transcript);
+    const session = getSession(payload.conversationId);
+    if (session.isDemo) session.isDemo = false;
+    applyTranscript(session, payload, body?.transcript, eventName);
 
     switch (eventName) {
       case 'SessionStart': {
-        state.status = 'idle';
-        state.statusText = 'Session started ✨';
-        state.errorText = '';
-        state.currentTool = null;
-        state.lastEventAt = Date.now();
-        broadcastState();
-        sendJson(res, 200, {});
-        return;
+        session.status = 'idle';
+        session.statusText = 'Session started';
+        session.errorText = '';
+        session.currentTool = null;
+        touch(session);
+        broadcast();
+        return sendJson(res, 200, {});
       }
       case 'PreInvocation': {
-        state.status = 'thinking';
-        state.statusText = 'Thinking…';
-        state.errorText = '';
-        state.lastEventAt = Date.now();
-        broadcastState();
-        sendJson(res, 200, {});
-        return;
-      }
-      case 'PreToolUse': {
-        handlePreToolUse(payload, res);
-        return;
-      }
-      case 'PostToolUse': {
-        const toolCall = payload?.toolCall || {};
-        const toolId = String(toolCall.id || '');
-        const existing = state.recentTools.find((t) => t.id && t.id === toolId);
-        if (existing) {
-          existing.status = payload?.error ? 'error' : 'done';
-          if (payload?.error) existing.error = String(payload.error);
+        if (Number(payload.invocationNum) === 0) {
+          session.turnStartedAt = Date.now();
+          session.recentTools = [];
+          session.lastResponse = '';
+          session.acknowledged = false;
         }
-        state.status = payload?.error ? 'thinking' : 'working';
-        state.statusText = payload?.error
-          ? `Tool error (${toolCall.name || 'tool'})`
-          : 'Processing result…';
-        state.lastEventAt = Date.now();
-        broadcastState();
-        sendJson(res, 200, {});
-        return;
+        session.status = 'thinking';
+        session.statusText = 'Thinking…';
+        session.errorText = '';
+        touch(session);
+        broadcast();
+        return sendJson(res, 200, {});
+      }
+      case 'PreToolUse':
+        return handlePreToolUse(session, payload, res);
+      case 'PostToolUse': {
+        const id = String(payload?.toolCall?.id || '');
+        const t = id && session.recentTools.find((x) => x.id === id);
+        if (t) {
+          t.status = payload.error ? 'error' : 'done';
+          if (payload.error) t.error = oneLine(payload.error, 200);
+        }
+        session.status = 'thinking';
+        session.statusText = payload.error ? `Retrying after ${payload?.toolCall?.name || 'tool'} error` : 'Thinking…';
+        touch(session);
+        broadcast();
+        return sendJson(res, 200, {});
       }
       case 'PostInvocation': {
-        state.status = 'thinking';
-        state.statusText = 'Wrapping up…';
-        state.lastEventAt = Date.now();
-        broadcastState();
-        sendJson(res, 200, {});
-        return;
+        touch(session);
+        broadcast();
+        return sendJson(res, 200, {});
       }
       case 'Stop': {
         const reason = String(payload?.terminationReason || '');
-        const hasError = reason === 'ERROR' || Boolean(payload?.error);
+        const canceled = reason === 'USER_CANCELED';
+        const failed = reason === 'ERROR' || reason === 'MAX_TOKEN_BUDGET_EXCEEDED' || Boolean(payload?.error);
 
-        // If user queued a follow-up from the pet while agent was busy, inject it once!
-        if (!payload?.continuationActive && state.queuedFollowUp && !hasError) {
-          const nextPrompt = state.queuedFollowUp;
-          state.queuedFollowUp = '';
-          state.status = 'thinking';
-          state.statusText = 'Running queued follow-up…';
-          state.lastPrompt = nextPrompt;
-          state.lastEventAt = Date.now();
-          broadcastState();
-          sendJson(res, 200, {
+        if (!payload?.continuationActive && session.queuedFollowUp && !failed && !canceled) {
+          const next = session.queuedFollowUp;
+          session.queuedFollowUp = '';
+          session.lastPrompt = next;
+          session.status = 'thinking';
+          session.statusText = 'Sending your follow-up…';
+          touch(session);
+          broadcast();
+          return sendJson(res, 200, {
             decision: 'continue',
-            reason: `User follow-up from Antigravity Pet: ${nextPrompt}`,
+            reason: `The user sent this follow-up from Antigravity Pet. Treat it as their next message: ${next}`,
           });
-          return;
         }
 
-        state.currentTool = null;
-        if (hasError) {
-          state.status = 'error';
-          state.statusText = 'Hit a snag!';
-          state.errorText = truncate(payload?.error || reason || 'Unknown error', 220);
-          triggerSound('error');
+        session.currentTool = null;
+        session.acknowledged = false;
+        if (failed) {
+          session.status = 'error';
+          session.statusText = 'Something went wrong';
+          session.errorText = oneLine(payload?.error || reason || 'Unknown error', 300);
+          cue('error');
+          onNotify({ type: 'error', sessionId: session.id, title: session.title, text: session.errorText });
+        } else if (canceled) {
+          session.status = 'idle';
+          session.statusText = 'Stopped';
+          session.acknowledged = true;
         } else {
-          state.status = 'done';
-          state.statusText = 'Done! ✨';
-          state.errorText = '';
-          triggerSound('done');
+          session.status = 'done';
+          session.statusText = 'Done';
+          session.errorText = '';
+          cue('done');
+          onNotify({ type: 'done', sessionId: session.id, title: session.title, text: oneLine(session.lastResponse, 140) });
         }
-        state.lastEventAt = Date.now();
-        broadcastState();
-        sendJson(res, 200, {});
-        return;
+        touch(session);
+        broadcast();
+        refreshTitleFromAntigravity(session);
+        return sendJson(res, 200, {});
       }
-      default: {
-        state.lastEventAt = Date.now();
-        broadcastState();
-        sendJson(res, 200, {});
-      }
+      default:
+        touch(session);
+        broadcast();
+        return sendJson(res, 200, {});
     }
   }
 
   async function handleFollowUp(body) {
-    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    const text = typeof body?.text === 'string' ? body.text.trim().slice(0, 8000) : '';
     if (!text) return { ok: false, error: 'empty_prompt' };
+    const target =
+      (body?.conversationId && sessions.get(String(body.conversationId))) ||
+      [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
 
-    const isActive =
-      state.status === 'thinking' ||
-      state.status === 'working' ||
-      state.status === 'approval';
-
-    if (isActive) {
-      state.queuedFollowUp = text;
-      state.lastEventAt = Date.now();
-      broadcastState();
-      return { ok: true, mode: 'queued', text };
+    const busy = target && ['thinking', 'working', 'approval'].includes(target.status) && !target.isDemo;
+    if (busy) {
+      target.queuedFollowUp = text;
+      touch(target);
+      broadcast();
+      return { ok: true, mode: 'queued', conversationId: target.id };
     }
 
-    if (lsCredentials.address && lsCredentials.csrfToken) {
+    if (ls.address && ls.csrfToken && fetchImpl) {
       try {
-        const reqBody = {
-          title: truncate(text, 48),
-          prompt: [{ text }],
-        };
-        if (lsCredentials.projectId) {
-          reqBody.projectId = lsCredentials.projectId;
-        }
-
-        const apiRes = await fetch(
-          `http://${lsCredentials.address}/product.v1.ConversationService/CreateConversation`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Connect-Protocol-Version': '1',
-              'x-antigravity-csrf-token': lsCredentials.csrfToken,
-            },
-            body: JSON.stringify(reqBody),
-            signal: AbortSignal.timeout(6000),
+        const reqBody = { title: oneLine(text, 48), prompt: [{ text }] };
+        if (ls.projectId) reqBody.projectId = ls.projectId;
+        const res = await fetchImpl(`http://${ls.address}/product.v1.ConversationService/CreateConversation`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Connect-Protocol-Version': '1',
+            'x-antigravity-csrf-token': ls.csrfToken,
           },
-        );
-
-        if (apiRes.ok) {
-          const data = await apiRes.json();
-          const newId = data?.conversation?.id || '';
-          if (newId) state.activeConversationId = newId;
-          state.status = 'thinking';
-          state.statusText = 'Started new chat…';
-          state.lastPrompt = text;
-          state.lastEventAt = Date.now();
-          broadcastState();
-          return { ok: true, mode: 'created_conversation', conversationId: newId, text };
+          body: JSON.stringify(reqBody),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const id = data?.conversation?.id || '';
+          if (id) {
+            const s = getSession(id);
+            s.title = oneLine(text, 64);
+            s.titleSource = 'prompt';
+            s.lastPrompt = text;
+            s.status = 'thinking';
+            s.statusText = 'Starting…';
+            touch(s);
+            broadcast();
+          }
+          return { ok: true, mode: 'created_conversation', conversationId: id };
         }
       } catch {
-        // Fall through to clipboard mode cleanly.
+        // fall back to clipboard
       }
     }
-
     return { ok: true, mode: 'clipboard', text };
   }
 
-  function startDemoSequence() {
-    clearDemoTimers();
-    state.isDemo = true;
-    state.errorText = '';
-    state.lastPrompt = 'Add floating pet animations and verify tests';
-    state.lastResponse = '';
-    state.model = 'gemini-demo';
-    state.tokens = { input: 14200, output: 1850, cacheRead: 9800, total: 16050 };
-    state.stepCount = 4;
-    state.recentTools = [];
-    state.status = 'thinking';
-    state.statusText = 'Thinking…';
-    state.currentTool = null;
-    state.lastEventAt = Date.now();
-    broadcastState();
-
-    demoTimers.push(
-      setTimeout(() => {
-        const s = summarizeTool('edit_file', { Path: 'src/renderer/pets.js' });
-        state.status = 'working';
-        state.statusText = s.label;
-        state.currentTool = { name: 'edit_file', ...s };
-        pushRecentTool({
-          id: 'demo-edit',
-          name: 'edit_file',
-          ...s,
-          status: 'done',
-          at: Date.now(),
-        });
-        state.lastEventAt = Date.now();
-        broadcastState();
-      }, 1500),
-    );
-
-    demoTimers.push(
-      setTimeout(() => {
-        const approvalId = `demo-${crypto.randomUUID().slice(0, 8)}`;
-        const s = summarizeTool('run_command', {
-          CommandLine: 'npm test',
-          toolSummary: 'Run unit tests',
-        });
-        state.status = 'approval';
-        state.statusText = `Needs approval: ${s.label}`;
-        state.currentTool = { name: 'run_command', ...s };
-        pushRecentTool({
-          id: 'demo-cmd',
-          name: 'run_command',
-          ...s,
-          status: 'pending',
-          at: Date.now(),
-        });
-        triggerSound('approval');
-
-        const finishDemo = (outcomeText) => {
-          const item = state.recentTools.find((t) => t.id === 'demo-cmd');
-          if (item) item.status = outcomeText.includes('Denied') ? 'denied' : 'done';
-          state.status = 'done';
-          state.statusText = 'Done! ✨';
-          state.currentTool = null;
-          state.lastResponse = `${outcomeText}\n\nAstro-Neko is floating beside Codex, monitoring every Antigravity hook, and ready for inline approvals!`;
-          state.lastEventAt = Date.now();
-          triggerSound('done');
-          broadcastState();
-        };
-
-        pendingApprovals.set(approvalId, {
-          id: approvalId,
-          toolName: 'run_command',
-          args: { CommandLine: 'npm test', toolSummary: 'Run unit tests' },
-          ...s,
-          conversationId: 'demo',
-          createdAt: Date.now(),
-          isDemo: true,
-          timer: setTimeout(() => {
-            if (pendingApprovals.has(approvalId)) {
-              pendingApprovals.delete(approvalId);
-              finishDemo('Demo timed out — welcome to Antigravity Pet!');
-            }
-          }, 30_000),
-          resolve: (decisionPayload) => {
-            if (decisionPayload.decision === 'deny') {
-              finishDemo('Denied command cleanly from the pet! 🛡️');
-            } else {
-              finishDemo('All 12 tests passed after pet approval! 🎉');
-            }
-          },
-        });
-        pendingApprovals.get(approvalId).timer.unref?.();
-        broadcastState();
-      }, 3200),
-    );
+  function clearDemo() {
+    for (const t of demoTimers) clearTimeout(t);
+    demoTimers.clear();
   }
 
-  const server = http.createServer(async (req, res) => {
-    const reqUrl = new URL(req.url || '/', `http://${host}`);
-    const pathname = reqUrl.pathname;
+  function later(ms, fn) {
+    const t = setTimeout(() => {
+      demoTimers.delete(t);
+      fn();
+    }, ms);
+    t.unref?.();
+    demoTimers.add(t);
+  }
 
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
+  function startDemo() {
+    clearDemo();
+    for (const [id, a] of pendingApprovals) {
+      if (a.isDemo) {
+        clearTimeout(a.timer);
+        pendingApprovals.delete(id);
+      }
+    }
+    const s = getSession('demo');
+    Object.assign(s, createSession('demo'), {
+      isDemo: true,
+      title: 'Demo · Polish the floating pet',
+      titleSource: 'antigravity',
+      lastPrompt: 'Polish the floating pet and make sure the tests pass',
+      model: 'gemini-demo',
+      tokens: { input: 18200, output: 2400, cacheRead: 9100, total: 20600 },
+      status: 'thinking',
+      statusText: 'Thinking…',
+      acknowledged: false,
+      turnStartedAt: Date.now(),
+    });
+    touch(s);
+    broadcast();
+
+    later(1800, () => {
+      const sum = summarizeTool('edit_file', { Path: 'src/renderer/app.js' });
+      s.status = 'working';
+      s.statusText = sum.label;
+      s.currentTool = { name: 'edit_file', ...sum };
+      pushTool(s, { id: 'demo-edit', name: 'edit_file', ...sum, status: 'done', at: Date.now() });
+      touch(s);
+      broadcast();
+    });
+
+    later(4200, () => {
+      const args = { CommandLine: 'npm test', toolSummary: 'Run the test suite' };
+      const sum = summarizeTool('run_command', args);
+      const approvalId = `demo-${crypto.randomUUID().slice(0, 8)}`;
+      s.status = 'approval';
+      s.statusText = `Needs approval · ${sum.label}`;
+      s.currentTool = { name: 'run_command', ...sum };
+      pushTool(s, { id: 'demo-cmd', name: 'run_command', ...sum, status: 'pending', at: Date.now() });
+      cue('approval');
+      touch(s);
+
+      const finish = (denied) => {
+        const t = s.recentTools.find((x) => x.id === 'demo-cmd');
+        if (t) t.status = denied ? 'denied' : 'done';
+        s.status = 'working';
+        s.statusText = denied ? 'Skipping the tests' : 'Running the test suite';
+        touch(s);
+        broadcast();
+        later(1600, () => {
+          s.status = 'done';
+          s.statusText = 'Done';
+          s.currentTool = null;
+          s.acknowledged = false;
+          s.lastResponse = denied
+            ? 'Understood — I **skipped** `npm test` as you asked.\n\n- Polished the bubble layout\n- Kept the pet calm while idle\n\nYou can approve or deny any tool right from the pet.'
+            : 'All done! ✨\n\n- Polished the bubble layout\n- Kept the pet calm while idle\n- `npm test` → **18 passed**\n\nApprove, deny or queue follow-ups right from the pet.';
+          cue('done');
+          touch(s);
+          broadcast();
+        });
+      };
+
+      const timer = setTimeout(() => {
+        if (pendingApprovals.delete(approvalId)) finish(false);
+      }, 60_000);
+      timer.unref?.();
+      pendingApprovals.set(approvalId, {
+        id: approvalId,
+        conversationId: s.id,
+        toolName: 'run_command',
+        args,
+        ...sum,
+        createdAt: Date.now(),
+        isDemo: true,
+        timer,
+        resolve: (decision) => finish(decision.decision === 'deny'),
       });
-      res.end();
-      return;
+      broadcast();
+    });
+  }
+
+  function authorized(req, url, opts) {
+    return tokensEqual(extractToken(req, url, opts), token);
+  }
+
+  const routes = async (req, res, url) => {
+    const { pathname } = url;
+    const method = req.method;
+
+    if (method === 'GET' && pathname === '/api/health') {
+      return sendJson(res, 200, { ok: true, version, app: 'antigravity-pet' });
     }
 
+    if (method === 'GET' && pathname === '/api/events') {
+      if (!authorized(req, url, { allowQuery: true })) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      res.write(`retry: 1500\ndata: ${JSON.stringify(getPublicState())}\n\n`);
+      sseClients.add(res);
+      req.on('close', () => sseClients.delete(res));
+      return undefined;
+    }
+
+    if (method === 'GET' && pathname.startsWith('/api/pets/') && pathname.endsWith('/sprite')) {
+      if (!authorized(req, url, { allowQuery: true })) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      const rawId = pathname.slice('/api/pets/'.length, -'/sprite'.length);
+      const petId = decodeURIComponent(rawId);
+      const sprite = await getPetSprite(petId);
+      if (!sprite || !sprite.filePath || !fs.existsSync(sprite.filePath)) {
+        return sendJson(res, 404, { ok: false, error: 'sprite_not_found' });
+      }
+      res.writeHead(200, {
+        'Content-Type': sprite.contentType || 'application/octet-stream',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      fs.createReadStream(sprite.filePath).pipe(res);
+      return undefined;
+    }
+
+    if (!authorized(req, url)) return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+
+    if (method === 'GET' && pathname === '/api/state') return sendJson(res, 200, getPublicState());
+
+    if (method === 'GET' && pathname === '/api/pets') {
+      const pets = await getPets();
+      return sendJson(res, 200, { pets });
+    }
+
+    if (method === 'POST' && pathname === '/api/hook') {
+      const body = await readJsonBody(req);
+      return handleHook(body, res);
+    }
+
+    if (method === 'POST' && pathname.startsWith('/api/approvals/')) {
+      const id = decodeURIComponent(pathname.slice('/api/approvals/'.length));
+      const body = await readJsonBody(req);
+      const result = resolveApproval(id, String(body?.action || 'allow'), String(body?.reason || ''));
+      return sendJson(res, result.ok ? 200 : 404, result);
+    }
+
+    if (method === 'POST' && pathname === '/api/settings') {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, { ok: true, settings: updateSettings(body) });
+    }
+
+    if (method === 'POST' && pathname === '/api/followup') {
+      const body = await readJsonBody(req);
+      const result = await handleFollowUp(body);
+      return sendJson(res, result.ok ? 200 : 400, result);
+    }
+
+    if (method === 'DELETE' && pathname === '/api/followup') {
+      const id = url.searchParams.get('conversationId');
+      for (const s of sessions.values()) if (!id || s.id === id) s.queuedFollowUp = '';
+      broadcast();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    const sessionMatch = pathname.match(/^\/api\/sessions\/([^/]+)(\/ack)?$/);
+    if (sessionMatch) {
+      const id = decodeURIComponent(sessionMatch[1]);
+      const s = sessions.get(id);
+      if (!s) return sendJson(res, 404, { ok: false, error: 'session_not_found' });
+      if (method === 'POST' && sessionMatch[2]) {
+        s.acknowledged = true;
+        broadcast();
+        return sendJson(res, 200, { ok: true });
+      }
+      if (method === 'DELETE' && !sessionMatch[2]) {
+        if ([...pendingApprovals.values()].some((a) => a.conversationId === id)) {
+          return sendJson(res, 409, { ok: false, error: 'approval_pending' });
+        }
+        sessions.delete(id);
+        broadcast();
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/ack-all') {
+      for (const s of sessions.values()) s.acknowledged = true;
+      broadcast();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'POST' && pathname === '/api/focus') return sendJson(res, 200, await focusFn());
+
+    if (method === 'POST' && pathname === '/api/demo') {
+      startDemo();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'POST' && pathname === '/api/window') {
+      const body = await readJsonBody(req);
+      const action = ['show', 'hide', 'toggle'].includes(body?.action) ? body.action : 'toggle';
+      return sendJson(res, 200, await onCommand({ type: 'window', action }));
+    }
+
+    if (method === 'POST' && pathname === '/api/snapshot') {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, await onCommand({ type: 'snapshot', path: body?.path }));
+    }
+
+    return sendJson(res, 404, { ok: false, error: 'not_found' });
+  };
+
+  const server = http.createServer(async (req, res) => {
+    let url;
     try {
-      if (req.method === 'GET' && pathname === '/api/health') {
-        sendJson(res, 200, { ok: true, version, status: state.status });
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/api/state') {
-        sendJson(res, 200, getPublicState());
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/api/events') {
-        res.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-          'Access-Control-Allow-Origin': '*',
-        });
-        res.write(`data: ${JSON.stringify(getPublicState())}\n\n`);
-        sseClients.add(res);
-        req.on('close', () => {
-          sseClients.delete(res);
-        });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/hook') {
-        const body = await readJsonBody(req);
-        handleHookRequest(body, res);
-        return;
-      }
-
-      if (req.method === 'POST' && pathname.startsWith('/api/approvals/')) {
-        const id = decodeURIComponent(pathname.slice('/api/approvals/'.length));
-        const body = await readJsonBody(req);
-        const result = resolveApproval(id, String(body?.action || 'allow'), String(body?.reason || ''));
-        sendJson(res, result.ok ? 200 : 404, result);
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/settings') {
-        const body = await readJsonBody(req);
-        const updated = updateSettings(body);
-        sendJson(res, 200, { ok: true, config: updated, state: getPublicState() });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/followup') {
-        const body = await readJsonBody(req);
-        const result = await handleFollowUp(body);
-        sendJson(res, result.ok ? 200 : 400, result);
-        return;
-      }
-
-      if (req.method === 'DELETE' && pathname === '/api/followup') {
-        state.queuedFollowUp = '';
-        broadcastState();
-        sendJson(res, 200, { ok: true });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/focus') {
-        const focusRes = await focusFn();
-        sendJson(res, 200, focusRes);
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/demo') {
-        startDemoSequence();
-        sendJson(res, 200, { ok: true, status: 'demo_started' });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/reset-session') {
-        sessionAllowedTools.clear();
-        state.status = 'idle';
-        state.statusText = 'Ready to float';
-        state.errorText = '';
-        state.currentTool = null;
-        broadcastState();
-        sendJson(res, 200, { ok: true });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/welcome') {
-        const body = await readJsonBody(req);
-        state.status = 'done';
-        state.statusText = body?.statusText || 'Ready! ✨';
-        state.lastResponse =
-          body?.message ||
-          '¡Hola! Soy Astro-Neko, tu mascota flotante para Antigravity. Arrástrame junto al pet de Codex, haz clic para ver el panel o prueba el modo Demo.';
-        state.lastEventAt = Date.now();
-        broadcastState();
-        sendJson(res, 200, { ok: true });
-        return;
-      }
-
-      sendJson(res, 404, { ok: false, error: 'not_found' });
+      url = new URL(req.url || '/', `http://${host}`);
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'bad_url' });
+    }
+    if (!isAllowedHost(req.headers.host, boundPort)) {
+      return sendJson(res, 403, { ok: false, error: 'forbidden_host' });
+    }
+    if (req.method === 'OPTIONS') {
+      // No CORS: browsers must never be able to talk to this API.
+      res.writeHead(403);
+      return res.end();
+    }
+    try {
+      await routes(req, res, url);
     } catch (err) {
       sendJson(res, 400, { ok: false, error: String(err?.message || err) });
     }
   });
 
-  // Periodic keep-alive ping + automatic sleep after 10 minutes idle
   const heartbeat = setInterval(() => {
-    if (
-      (state.status === 'idle' || state.status === 'done') &&
-      Date.now() - state.lastEventAt > 10 * 60 * 1000
-    ) {
-      state.status = 'sleeping';
-      state.statusText = 'Zzz…';
-      broadcastState();
-    }
+    pruneSessions();
+    broadcast(); // lets the UI age out "done" bubbles and enter sleep mode
     for (const res of sseClients) {
-      if (!res.writableEnded && !res.destroyed) {
-        try {
-          res.write(': keepalive\n\n');
-        } catch {
-          sseClients.delete(res);
-        }
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        sseClients.delete(res);
       }
     }
-  }, 20_000);
+  }, 25_000);
   heartbeat.unref?.();
 
   async function start() {
@@ -951,15 +924,20 @@ export function createPetServer(options = {}) {
       });
     });
     const addr = server.address();
-    return typeof addr === 'object' && addr ? addr.port : port;
+    boundPort = typeof addr === 'object' && addr ? addr.port : port;
+    return boundPort;
   }
 
   async function stop() {
     clearInterval(heartbeat);
-    clearDemoTimers();
+    clearDemo();
     for (const item of pendingApprovals.values()) {
-      if (item.timer) clearTimeout(item.timer);
-      item.resolve({ decision: 'ask', reason: 'Pet server shutting down.' });
+      clearTimeout(item.timer);
+      try {
+        item.resolve({ decision: 'ask', reason: 'Antigravity Pet is shutting down.' });
+      } catch {
+        // ignore
+      }
     }
     pendingApprovals.clear();
     for (const res of sseClients) {
@@ -970,17 +948,20 @@ export function createPetServer(options = {}) {
       }
     }
     sseClients.clear();
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(() => resolve()));
   }
 
   return {
     server,
+    token,
     start,
     stop,
     getPublicState,
-    getConfig: () => ({ ...config }),
+    getSettings: () => ({ ...settings }),
     updateSettings,
-    startDemoSequence,
+    startDemo,
     resolveApproval,
+    getPort: () => boundPort,
   };
 }
