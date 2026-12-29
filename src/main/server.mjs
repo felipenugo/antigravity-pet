@@ -11,7 +11,7 @@ import { createConversation, getConversation, listConversations } from './antigr
 import { getConfigPath, getTokenPath, readJsonSafe, writeJsonAtomic } from './paths.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.6.0';
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.6.1';
 
 const LEGACY_PET_MAP = {
   astroneko: 'astro',

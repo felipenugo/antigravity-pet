@@ -49,11 +49,17 @@ function renderBubble(next) {
   const meta = petsCatalog.find((p) => p.id === petId);
   const name = meta?.name || 'Antigravity';
   chatName.textContent = name;
-  chatInput.placeholder = activeChatId ? 'Follow up or ask again…' : `Ask ${name.split(' ')[0]}…`;
-
   const session = activeChatId ? (next.sessions || []).find((s) => s.id === activeChatId) : null;
   const status = session?.status || 'idle';
+  const isBusyChat = session && ['thinking', 'working', 'approval'].includes(session.status);
   chatDot.className = `dot ${status}`;
+  if (!activeChatId) {
+    chatInput.placeholder = `Ask ${name.split(' ')[0]}…`;
+  } else if (isBusyChat) {
+    chatInput.placeholder = 'Queue follow-up…';
+  } else {
+    chatInput.placeholder = 'Ask another question (new chat)…';
+  }
 
   if (!activeChatId && !lastPromptText) {
     replyArea.classList.add('hidden');

@@ -622,6 +622,53 @@ body {
   color: #b7d3ff;
 }
 
+/* ---------- Idle Existing Chat Bar ---------- */
+.idle-chat-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.idle-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s, filter 0.14s;
+}
+.idle-cta svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.idle-cta.primary {
+  flex: 1;
+  background: rgba(94, 156, 255, 0.15);
+  border: 1px solid rgba(94, 156, 255, 0.42);
+  color: #cfe0ff;
+}
+.idle-cta.primary:hover {
+  background: rgba(94, 156, 255, 0.22);
+  color: #eef4ff;
+}
+.idle-cta.secondary {
+  flex-shrink: 0;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-2);
+}
+.idle-cta.secondary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 /* ---------- Composer ---------- */
 .composer {
   flex-shrink: 0;

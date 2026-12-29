@@ -3,6 +3,12 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.6.1] - 2026-12-29
+
+### Fixed
+- **Honest idle-tab composer UX:** replaced the misleading text input on idle existing conversations (where Antigravity's `ConversationService` does not expose a message-injection RPC) with clear **Continue in Antigravity** and **+ New chat** buttons.
+- **Comic bubble placeholder clarity:** clearly indicates whether sending will start a new chat, queue onto an active turn, or ask a new question.
+
 ## [2.6.0] - 2026-12-29
 
 ### Added
