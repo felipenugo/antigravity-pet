@@ -711,6 +711,7 @@ export function createPetServer(options = {}) {
       pushTool(s, { id: 'demo-cmd', name: 'run_command', ...sum, status: 'pending', at: Date.now() });
       cue('approval');
       touch(s);
+      onNotify({ type: 'approval', sessionId: s.id, title: s.title, text: sum.label });
 
       const finish = (denied) => {
         const t = s.recentTools.find((x) => x.id === 'demo-cmd');
