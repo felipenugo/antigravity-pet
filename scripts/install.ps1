@@ -7,7 +7,7 @@
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "==> Installing Antigravity Pet (€0, open-source)" -ForegroundColor Cyan
+Write-Host "==> Installing Antigravity Pet v2 (€0, open-source)" -ForegroundColor Cyan
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   throw "Node.js 20+ is required. Install it from https://nodejs.org/"
@@ -16,7 +16,6 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   throw "Git is required. Install it from https://git-scm.com/"
 }
 
-# Clone or update if invoked remotely
 if (Test-Path "$PSScriptRoot\..\package.json") {
   $AppDir = (Resolve-Path "$PSScriptRoot\..").Path
   Write-Host "Using local repo: $AppDir"
@@ -54,10 +53,10 @@ try {
     }
   }
 
-  Write-Host "==> Generating tray icon..."
-  node "scripts\gen-tray-icon.mjs" | Out-Null
+  Write-Host "==> Building MCP App sidebar and tray icon..."
+  npm run build
 
-  Write-Host "==> Installing native Antigravity plugin..."
+  Write-Host "==> Installing native Antigravity plugin (hooks + sidebar + /pet)..."
   node "bin\cli.mjs" install
 
   if ($CreateShortcut) {
@@ -68,7 +67,7 @@ try {
     $Shortcut.TargetPath = $ElectronExe
     $Shortcut.Arguments = "`"$AppDir`""
     $Shortcut.WorkingDirectory = $AppDir
-    $Shortcut.Description = "Launch Antigravity Pet"
+    $Shortcut.Description = "Launch Antigravity Pet (Alt+Shift+A to show/hide)"
     $Shortcut.Save()
     Write-Host "==> Created desktop shortcut: $ShortcutPath"
   }
@@ -78,7 +77,7 @@ try {
     node "bin\cli.mjs" start --detached
   }
 
-  Write-Host "Done! Look for Astro-Neko in the bottom-right corner of your screen." -ForegroundColor Green
+  Write-Host "Done! Press Alt+Shift+A anytime to show/hide, or open 'Antigravity Pet' in Antigravity's sidebar." -ForegroundColor Green
 } finally {
   Pop-Location
 }
