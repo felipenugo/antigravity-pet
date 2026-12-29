@@ -6,6 +6,24 @@ on:
   pull_request:
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dev deps (skip Electron binary)
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Build MCP App & tray icon
+        run: npm run build
+      - name: Check (syntax, plugin validation, bun lint, bun fmt, bun check)
+        run: npm run check
+
   test:
     strategy:
       fail-fast: false
@@ -18,11 +36,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install (skip Electron binary download, not needed for tests)
+      - name: Install (Node-only end-user compatibility, skip Electron binary)
         run: npm ci
         env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      - name: Check (syntax, types, lint)
-        run: npm run check
-      - name: Unit & integration tests
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Node syntax & strict plugin validation
+        run: node ./scripts/check.mjs && node ./scripts/validate-plugin.mjs
+      - name: Unit & integration tests (Node only)
         run: npm test

@@ -79,16 +79,20 @@ npm run studio
 - Sandboxed Electron renderers with strict CSP and blocked navigation.
 - Hardware acceleration disabled and the control panel window is created lazily and destroyed 45s after hiding to keep idle RAM low.
 - Pet animations sleep on `setTimeout` when idle and only use `requestAnimationFrame` during short transitions.
+- See [SECURITY.md](SECURITY.md) for the full threat model and vulnerability reporting.
 
 ## Development
 
+End-user installation only requires Node.js (zero Bun dependency at install or runtime). Development uses [Bun](https://bun.sh) for bundling, linting, formatting, and type-checking:
+
 ```bash
-npm run build      # bundle MCP App & generate tray icon
-npm run check      # syntax check, TypeScript checkJs, and Biome lint/format
-npm run typecheck  # tsc --noEmit (strict checkJs)
-npm run lint       # Biome check
-npm run format     # Biome format --write
-npm test           # unit, hook, catalog & MCP tests
+npm run build            # bundle MCP App (Bun.build) & generate tray icon
+npm run validate-plugin  # strict Google Antigravity plugin & Marketplace check
+npm run check            # syntax, plugin validation, bun lint, bun fmt --check, bun check
+npm run typecheck        # bun check (strict checkJs)
+npm run lint             # bun lint
+npm run format           # bun fmt
+npm test                 # unit, hook, catalog & MCP tests (Node.js)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

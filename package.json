@@ -1,6 +1,6 @@
 {
   "name": "antigravity-pet",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Open-source floating pixel-art companion & native Antigravity plugin with live status, inline tool approvals, global shortcut, sidebar MCP App, and /pet command.",
   "type": "module",
   "main": "src/main/main.mjs",
@@ -8,14 +8,16 @@
     "antigravity-pet": "./bin/cli.mjs"
   },
   "scripts": {
-    "build": "node ./scripts/build-mcp-app.mjs && node ./scripts/gen-tray-icon.mjs",
+    "build": "bun ./scripts/build-mcp-app.mjs && node ./scripts/gen-tray-icon.mjs",
     "studio": "node ./scripts/studio-server.mjs",
     "start": "node ./bin/cli.mjs start",
     "dev": "electron .",
-    "check": "node ./scripts/check.mjs && npm run typecheck && npm run lint",
-    "typecheck": "tsc --noEmit",
-    "lint": "biome check .",
-    "format": "biome format --write .",
+    "validate-plugin": "node ./scripts/validate-plugin.mjs",
+    "check": "node ./scripts/check.mjs && node ./scripts/validate-plugin.mjs && bun lint && bun fmt --check && npm run typecheck",
+    "typecheck": "bun check",
+    "lint": "bun lint",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
     "test": "node --test test/*.test.mjs",
     "install-plugin": "node ./bin/cli.mjs install",
     "uninstall-plugin": "node ./bin/cli.mjs uninstall",
@@ -44,14 +46,10 @@
     "electron": "35.7.5"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.12",
     "@modelcontextprotocol/ext-apps": "2.2.0",
-    "@types/node": "^26.6.12",
-    "esbuild": "0.28.2",
-    "typescript": "^7.1.2"
+    "@types/node": "^26.6.12"
   },
   "allowScripts": {
-    "electron@35.7.5": true,
-    "esbuild@0.28.2": true
+    "electron@35.7.5": true
   }
 }

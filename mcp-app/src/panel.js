@@ -1,6 +1,6 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
 
-const app = new App({ name: 'Antigravity Pet', version: '2.7.0' }, {});
+const app = new App({ name: 'Antigravity Pet', version: '2.8.0' }, {});
 const root = document.getElementById('root');
 
 let latest = null;
@@ -206,7 +206,12 @@ function render() {
 
   const footer = notice
     ? el('div', { className: 'notice', text: notice })
-    : el('div', { className: 'hint', text: 'Tip: Type /pet in chat or press ' + shortcut + ' anywhere.' });
+    : el('div', {
+        className: 'hint',
+        text: online
+          ? 'Tip: Type /pet in chat or press ' + shortcut + ' anywhere.'
+          : 'First time? Run `npx -y github:felipenugo/antigravity-pet` once to install & start the floating pet.',
+      });
 
   root.append(header, primaryActions);
   if (approvalCard) root.append(approvalCard);

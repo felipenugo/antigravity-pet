@@ -157,7 +157,15 @@ function maybeAutoLaunch() {
     if (config.autoLaunch === false) return;
     if (Number.isFinite(config.lastQuitAt) && Date.now() - config.lastQuitAt < RESPECT_QUIT_MS) return;
     const info = readJson(path.join(dataDir, 'install.json'));
-    if (!info?.electronPath || !info?.appPath || !fs.existsSync(info.electronPath)) return;
+    if (
+      !info?.electronPath ||
+      !info?.appPath ||
+      !/^electron(\.exe)?$/i.test(path.basename(info.electronPath)) ||
+      !fs.existsSync(info.electronPath) ||
+      !fs.existsSync(path.join(info.appPath, 'package.json'))
+    ) {
+      return;
+    }
 
     const stamp = path.join(dataDir, 'last-launch');
     try {

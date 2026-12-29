@@ -18,6 +18,8 @@ const apiBase = `http://127.0.0.1:${port}`;
 // Root-level plugin entries copied into ~/.gemini/config/plugins/antigravity-pet.
 const PLUGIN_ENTRIES = [
   'plugin.json',
+  'README.md',
+  'LICENSE',
   'hooks.json',
   'mcp_config.json',
   'assets/logo.svg',
@@ -202,12 +204,24 @@ async function cmdSetup(extraArgs = []) {
   console.log('Ready! Press Alt+Shift+A anytime to show/hide, or type /pet inside Antigravity.');
 }
 
-async function cmdUninstall() {
+async function cmdUninstall(extraArgs = []) {
+  const purge = extraArgs.includes('--purge');
   if (fs.existsSync(pluginTarget)) {
     fs.rmSync(pluginTarget, { recursive: true, force: true });
     console.log(`Removed plugin from: ${pluginTarget}`);
   } else {
     console.log(`Plugin not installed at: ${pluginTarget}`);
+  }
+  if (purge) {
+    if (fs.existsSync(persistentAppDir)) {
+      fs.rmSync(persistentAppDir, { recursive: true, force: true });
+      console.log(`Removed app copy from: ${persistentAppDir}`);
+    }
+    const installJson = path.join(dataDir, 'install.json');
+    if (fs.existsSync(installJson)) {
+      fs.rmSync(installJson, { force: true });
+      console.log(`Removed install info: ${installJson}`);
+    }
   }
 }
 
@@ -300,7 +314,7 @@ Commands:
   start [--demo] [--detached]   Launch the floating desktop companion
   show | hide | toggle          Control floating pet visibility
   install                       Install/update plugin in ~/.gemini/config/plugins/antigravity-pet
-  uninstall                     Remove the installed plugin
+  uninstall [--purge]           Remove the installed plugin (--purge also removes ~/.antigravity-pet/app)
   status                        Show plugin installation and live pet status
   demo                          Trigger an interactive demo on the running pet
   help                          Show this help message
@@ -327,7 +341,7 @@ switch (command) {
     await cmdInstall();
     break;
   case 'uninstall':
-    await cmdUninstall();
+    await cmdUninstall(rest);
     break;
   case 'status':
     await cmdStatus();
