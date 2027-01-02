@@ -13,7 +13,7 @@ import { cleanUserPrompt, parseTranscript } from './transcript.mjs';
 import { focusAntigravityWindow } from './window-focus.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.9.2';
+const PKG_VERSION = readJsonSafe(path.resolve(__dirname, '../../package.json'), {})?.version || '2.10.0';
 
 export const DEFAULT_PORT = 47821;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 285_000;
@@ -24,6 +24,29 @@ export const SLEEP_AFTER_MS = 10 * 60 * 1000;
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 export const STALE_CHECK_MS = 45_000;
 export const STALE_ACTIVE_MS = 5 * 60 * 1000;
+export const QUICK_CHAT_CHECK_MS = 8_000;
+
+const QUOTA_ERROR_RE =
+  /(MAX_TOKEN_BUDGET_EXCEEDED|RESOURCE_EXHAUSTED|QUOTA|CREDIT|RATE_LIMIT|INSUFFICIENT|BILLING|EXHAUSTED|429)/i;
+const GENERIC_ERROR_RE = /^(ERROR|FAILED|UNKNOWN|MAX_TOKEN_BUDGET_EXCEEDED|QUOTA_EXCEEDED|RESOURCE_EXHAUSTED)$/i;
+const NO_RESPONSE_ERROR = 'Antigravity did not respond — you may be out of credits/tokens. Open Antigravity to check.';
+
+function isQuotaError(text = '', reason = '') {
+  return QUOTA_ERROR_RE.test(`${reason} ${text}`);
+}
+
+function formatErrorText(rawError = '', reason = '') {
+  const cleaned = oneLine(rawError, 240);
+  if (isQuotaError(cleaned, reason)) {
+    const base = 'Out of credits or token limit reached — check your quota or switch model in Antigravity.';
+    if (cleaned && cleaned.length <= 160 && !GENERIC_ERROR_RE.test(cleaned)) {
+      return `${base} (${cleaned})`;
+    }
+    return base;
+  }
+  if (cleaned && !GENERIC_ERROR_RE.test(cleaned)) return cleaned;
+  return 'Antigravity could not complete this request — check your credits or open Antigravity for details.';
+}
 
 export { DEFAULT_SETTINGS, READ_ONLY_TOOLS, summarizeTool, VALID_GATE_MODES };
 
@@ -117,6 +140,7 @@ function createSession(id) {
     allowedTools: new Set(),
     acknowledged: true,
     isDemo: false,
+    createdViaPet: false,
     startedAt: now,
     turnStartedAt: 0,
     updatedAt: now,
@@ -137,6 +161,7 @@ export function createPetServer(options = {}) {
   const approvalTimeoutMs = options.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
   const staleCheckMs = options.staleCheckMs ?? STALE_CHECK_MS;
   const staleActiveMs = options.staleActiveMs ?? STALE_ACTIVE_MS;
+  const quickChatCheckMs = options.quickChatCheckMs ?? QUICK_CHAT_CHECK_MS;
   const focusFn = options.focusWindow || focusAntigravityWindow;
   const onSettingsChange = options.onSettingsChange || (() => {});
   const onCommand = options.onCommand || (async () => ({ ok: false, error: 'unsupported' }));
@@ -154,6 +179,8 @@ export function createPetServer(options = {}) {
   const pendingApprovals = new Map();
   /** @type {Set<http.ServerResponse>} */
   const sseClients = new Set();
+  /** @type {Set<ReturnType<typeof setTimeout>>} */
+  const quickChatTimers = new Set();
 
   // Credentials for ConversationService, kept in memory only (never persisted).
   const ls = { address: '', csrfToken: '', projectId: '' };
@@ -237,20 +264,36 @@ export function createPetServer(options = {}) {
           }
           if (conv?.runState === 'RUN_STATE_RUNNING') continue;
           if (conv?.runState) {
-            s.status = 'idle';
-            s.statusText = 'Ready';
+            if (s.createdViaPet && !s.lastResponse && !s.errorText) {
+              s.status = 'error';
+              s.statusText = 'Could not start chat';
+              s.errorText = NO_RESPONSE_ERROR;
+              s.createdViaPet = false;
+              cue('error');
+            } else {
+              s.status = 'idle';
+              s.statusText = 'Ready';
+              s.acknowledged = true;
+            }
             s.currentTool = null;
-            s.acknowledged = true;
             changed = true;
             continue;
           }
         }
 
         if (age >= staleActiveMs) {
-          s.status = 'idle';
-          s.statusText = 'Ready';
+          if (s.createdViaPet && !s.lastResponse && !s.errorText) {
+            s.status = 'error';
+            s.statusText = 'Could not start chat';
+            s.errorText = NO_RESPONSE_ERROR;
+            s.createdViaPet = false;
+            cue('error');
+          } else {
+            s.status = 'idle';
+            s.statusText = 'Ready';
+            s.acknowledged = true;
+          }
           s.currentTool = null;
-          s.acknowledged = true;
           changed = true;
         }
       }
@@ -283,6 +326,7 @@ export function createPetServer(options = {}) {
       queuedFollowUp: s.queuedFollowUp,
       acknowledged: s.acknowledged,
       isDemo: s.isDemo,
+      createdViaPet: Boolean(s.createdViaPet),
       startedAt: s.startedAt,
       turnStartedAt: s.turnStartedAt,
       updatedAt: s.updatedAt,
@@ -599,7 +643,15 @@ export function createPetServer(options = {}) {
       case 'Stop': {
         const reason = String(payload?.terminationReason || '');
         const canceled = reason === 'USER_CANCELED';
-        const failed = reason === 'ERROR' || reason === 'MAX_TOKEN_BUDGET_EXCEEDED' || Boolean(payload?.error);
+        const failed =
+          reason === 'ERROR' ||
+          reason === 'MAX_TOKEN_BUDGET_EXCEEDED' ||
+          reason === 'QUOTA_EXCEEDED' ||
+          reason === 'RESOURCE_EXHAUSTED' ||
+          reason === 'CREDITS_EXHAUSTED' ||
+          reason === 'RATE_LIMITED' ||
+          reason === 'FAILED' ||
+          Boolean(payload?.error);
 
         if (!payload?.continuationActive && session.queuedFollowUp && !failed && !canceled) {
           const next = session.queuedFollowUp;
@@ -618,19 +670,23 @@ export function createPetServer(options = {}) {
         session.currentTool = null;
         session.acknowledged = false;
         if (failed) {
+          const rawErr = String(payload?.error || '');
           session.status = 'error';
-          session.statusText = 'Something went wrong';
-          session.errorText = oneLine(payload?.error || reason || 'Unknown error', 300);
+          session.statusText = isQuotaError(rawErr, reason) ? 'Out of credits / quota' : 'Something went wrong';
+          session.errorText = formatErrorText(rawErr, reason);
+          session.createdViaPet = false;
           cue('error');
           onNotify({ type: 'error', sessionId: session.id, title: session.title, text: session.errorText });
         } else if (canceled) {
           session.status = 'idle';
           session.statusText = 'Stopped';
           session.acknowledged = true;
+          session.createdViaPet = false;
         } else {
           session.status = 'done';
           session.statusText = 'Done';
           session.errorText = '';
+          session.createdViaPet = false;
           cue('done');
           onNotify({
             type: 'done',
@@ -651,6 +707,27 @@ export function createPetServer(options = {}) {
     }
   }
 
+  function scheduleQuickChatCheck(sessionId) {
+    const timer = setTimeout(async () => {
+      quickChatTimers.delete(timer);
+      const s = sessions.get(sessionId);
+      if (!s || !s.createdViaPet || s.status !== 'thinking' || s.lastResponse || s.errorText) return;
+      if (!ls.address || !ls.csrfToken) return;
+      const conv = await getConversation(ls, { conversationId: sessionId, fetchImpl });
+      if (!conv?.runState || conv.runState === 'RUN_STATE_RUNNING') return;
+      if (s.status !== 'thinking' || s.lastResponse || s.errorText || !s.createdViaPet) return;
+      s.status = 'error';
+      s.statusText = 'Could not start chat';
+      s.errorText = NO_RESPONSE_ERROR;
+      s.currentTool = null;
+      s.createdViaPet = false;
+      cue('error');
+      broadcast();
+    }, quickChatCheckMs);
+    timer.unref?.();
+    quickChatTimers.add(timer);
+  }
+
   async function createNewConversation(text) {
     const result = await createConversation(ls, {
       text,
@@ -662,11 +739,24 @@ export function createPetServer(options = {}) {
       s.title = oneLine(text, 64);
       s.titleSource = 'prompt';
       s.lastPrompt = text;
+      s.lastResponse = '';
+      s.errorText = '';
+      s.createdViaPet = true;
       s.status = 'thinking';
       s.statusText = 'Starting…';
       touch(s);
       broadcast();
+      scheduleQuickChatCheck(result.id);
       return { ok: true, mode: 'created_conversation', conversationId: result.id };
+    }
+    if (result.reason === 'quota_exceeded' || result.reason === 'api_error') {
+      const error = formatErrorText(
+        result.message || '',
+        result.reason === 'quota_exceeded' ? 'QUOTA_EXCEEDED' : result.code || '',
+      );
+      cue('error');
+      broadcast();
+      return { ok: true, mode: 'error', code: result.reason, error };
     }
     return { ok: true, mode: 'clipboard', text };
   }
@@ -946,6 +1036,8 @@ export function createPetServer(options = {}) {
   async function stop() {
     clearInterval(heartbeat);
     clearDemo();
+    for (const timer of quickChatTimers) clearTimeout(timer);
+    quickChatTimers.clear();
     for (const item of pendingApprovals.values()) {
       clearTimeout(item.timer);
       try {

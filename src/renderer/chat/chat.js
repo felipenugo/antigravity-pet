@@ -10,6 +10,7 @@ const typingLabel = /** @type {HTMLElement} */ (document.getElementById('typing-
 const bubbleApproval = /** @type {HTMLElement} */ (document.getElementById('bubble-approval'));
 const replyBody = /** @type {HTMLElement} */ (document.getElementById('reply-body'));
 const replyActions = /** @type {HTMLElement} */ (document.getElementById('reply-actions'));
+const btnOpenApp = /** @type {HTMLButtonElement} */ (document.getElementById('btn-open-app'));
 const btnCopyReply = /** @type {HTMLButtonElement} */ (document.getElementById('btn-copy-reply'));
 const chatToast = /** @type {HTMLElement} */ (document.getElementById('chat-toast'));
 const chatForm = /** @type {HTMLFormElement} */ (document.getElementById('chat-form'));
@@ -25,6 +26,8 @@ let activeChatId = '';
 let lastPromptText = '';
 let lastReplySig = '';
 let lastApprovalId = '';
+let pendingSend = false;
+let localError = '';
 /** @type {ReturnType<typeof setTimeout> | null} */
 let toastTimer = null;
 /** @type {EventSource | null} */
@@ -65,7 +68,7 @@ function renderBubble(next) {
     chatInput.placeholder = 'Ask another question (new chat)…';
   }
 
-  if (!activeChatId && !lastPromptText) {
+  if (!activeChatId && !lastPromptText && !pendingSend && !localError) {
     replyArea.classList.add('hidden');
     return;
   }
@@ -110,43 +113,80 @@ function renderBubble(next) {
     bubbleApproval.innerHTML = '';
   }
 
-  const busy = session && ['thinking', 'working', 'approval'].includes(session.status);
+  const busy = pendingSend || (session && ['thinking', 'working', 'approval'].includes(session.status));
+  const errMsg =
+    localError ||
+    session?.errorText ||
+    (session?.status === 'error' ? 'Something went wrong — open Antigravity to check.' : '');
   if (busy) {
     typingRow.classList.remove('hidden');
-    typingLabel.textContent = session.statusText || 'Thinking…';
+    typingLabel.textContent = session?.statusText || 'Thinking…';
     replyBody.classList.add('hidden');
+    replyBody.classList.remove('is-error');
     replyActions.classList.add('hidden');
+    btnOpenApp.classList.add('hidden');
+    btnCopyReply.classList.add('hidden');
     lastReplySig = '';
     replyArea.scrollTop = replyArea.scrollHeight;
-  } else if (session?.errorText) {
+  } else if (errMsg) {
+    chatDot.className = 'dot error';
     typingRow.classList.add('hidden');
     replyBody.classList.remove('hidden');
-    replyActions.classList.add('hidden');
-    const sig = `err:${session.errorText}`;
+    replyBody.classList.add('is-error');
+    replyActions.classList.remove('hidden');
+    btnOpenApp.classList.remove('hidden');
+    btnCopyReply.classList.add('hidden');
+    const sig = `err:${errMsg}`;
     if (sig !== lastReplySig) {
       lastReplySig = sig;
-      replyBody.innerHTML = window.renderMiniMarkdown(session.errorText);
+      replyBody.innerHTML = window.renderMiniMarkdown(errMsg);
+      replyArea.scrollTop = replyArea.scrollHeight;
     }
   } else if (session?.lastResponse) {
     typingRow.classList.add('hidden');
     replyBody.classList.remove('hidden');
+    replyBody.classList.remove('is-error');
     replyActions.classList.remove('hidden');
+    btnOpenApp.classList.add('hidden');
+    btnCopyReply.classList.remove('hidden');
     const sig = `ok:${session.lastResponse}`;
     if (sig !== lastReplySig) {
       lastReplySig = sig;
       replyBody.innerHTML = window.renderMiniMarkdown(session.lastResponse);
       replyArea.scrollTop = 0;
     }
-  } else if (!activeChatId) {
+  } else if (activeChatId && session && session.status === 'idle') {
+    const idleErr = 'No response received — open Antigravity to check your chat or credits.';
+    chatDot.className = 'dot error';
     typingRow.classList.add('hidden');
-  } else {
+    replyBody.classList.remove('hidden');
+    replyBody.classList.add('is-error');
+    replyActions.classList.remove('hidden');
+    btnOpenApp.classList.remove('hidden');
+    btnCopyReply.classList.add('hidden');
+    const sig = `idle:${idleErr}`;
+    if (sig !== lastReplySig) {
+      lastReplySig = sig;
+      replyBody.innerHTML = window.renderMiniMarkdown(idleErr);
+      replyArea.scrollTop = replyArea.scrollHeight;
+    }
+  } else if (activeChatId && !session) {
     typingRow.classList.remove('hidden');
     typingLabel.textContent = 'Starting…';
+    replyBody.classList.add('hidden');
+    replyBody.classList.remove('is-error');
+    replyActions.classList.add('hidden');
+  } else {
+    typingRow.classList.add('hidden');
+    replyBody.classList.add('hidden');
+    replyBody.classList.remove('is-error');
+    replyActions.classList.add('hidden');
   }
 }
 
 btnClose.addEventListener('click', () => window.petApi?.closeQuickChat());
 btnOpenPanel.addEventListener('click', () => window.petApi?.openPanel('default'));
+btnOpenApp.addEventListener('click', () => window.petApi?.focusAntigravity());
 
 btnCopyReply.addEventListener('click', async () => {
   const session = (state?.sessions || []).find((s) => s.id === activeChatId);
@@ -160,11 +200,20 @@ chatForm.addEventListener('submit', async (e) => {
   const text = chatInput.value.trim();
   if (!text) return;
   chatInput.value = '';
+  pendingSend = true;
+  localError = '';
   lastPromptText = text;
   lastReplySig = '';
+  renderBubble(state);
 
+  const sentAt = Date.now();
   const session = activeChatId ? (state?.sessions || []).find((s) => s.id === activeChatId) : null;
   const busy = session && ['thinking', 'working', 'approval'].includes(session.status) && !session.isDemo;
+
+  const waitBriefThinking = async () => {
+    const remaining = 380 - (Date.now() - sentAt);
+    if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
+  };
 
   try {
     const endpoint = busy ? '/api/followup' : '/api/new-chat';
@@ -175,22 +224,37 @@ chatForm.addEventListener('submit', async (e) => {
       body: JSON.stringify(payload),
     });
     const data = await res.json();
-    if (!res.ok || !data.ok) {
-      showToast(data?.error || 'Could not send message');
+    if (!res.ok || !data.ok || data.mode === 'error') {
+      await waitBriefThinking();
+      pendingSend = false;
+      activeChatId = '';
+      localError = data?.error || 'Could not send message — check Antigravity.';
+      renderBubble(state);
       return;
     }
     if (data.mode === 'created_conversation' && data.conversationId) {
+      pendingSend = false;
+      localError = '';
       activeChatId = data.conversationId;
       renderBubble(state);
     } else if (data.mode === 'queued') {
+      pendingSend = false;
       showToast('Queued for end of turn');
+      renderBubble(state);
     } else if (data.mode === 'clipboard') {
+      pendingSend = false;
+      activeChatId = '';
+      localError = '';
       await window.petApi?.copyText(text);
       await window.petApi?.focusAntigravity();
       showToast('Copied — paste in Antigravity');
+      renderBubble(state);
     }
   } catch {
-    showToast('Pet daemon unreachable');
+    await waitBriefThinking();
+    pendingSend = false;
+    localError = 'Pet daemon unreachable.';
+    renderBubble(state);
   }
 });
 

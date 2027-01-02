@@ -14,6 +14,42 @@ function isUsable(ls, fetchImpl) {
   return Boolean(ls?.address && ls?.csrfToken && typeof fetchImpl === 'function');
 }
 
+function isQuotaMessage(status, code, message) {
+  return (
+    status === 429 ||
+    /(resource_exhausted|quota|credit|token.?budget|rate.?limit|billing|insufficient|exhausted|usage.?limit)/i.test(
+      `${code} ${message}`,
+    )
+  );
+}
+
+async function readErrorDetails(res) {
+  let raw = '';
+  /** @type {any} */
+  let parsed = null;
+  try {
+    if (typeof res.text === 'function') {
+      raw = (await res.text()).trim();
+      if (raw) {
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          // plain-text error body
+        }
+      }
+    } else if (typeof res.json === 'function') {
+      parsed = await res.json();
+    }
+  } catch {
+    // ignore unreadable error body
+  }
+  const code = String(parsed?.code || parsed?.error?.status || '');
+  const message = String(parsed?.message || parsed?.error?.message || parsed?.error || raw || '')
+    .trim()
+    .slice(0, 300);
+  return { code, message };
+}
+
 /**
  * Create a new Antigravity conversation and optionally submit its first prompt.
  * Omits `projectId` when unset or `"outside-of-project"`, and retries once without
@@ -42,7 +78,16 @@ export async function createConversation(ls, opts) {
   try {
     let { res, sentProject } = await post(true);
     if (!res.ok && sentProject) ({ res } = await post(false));
-    if (!res.ok) return { ok: false, status: res.status };
+    if (!res.ok) {
+      const { code, message } = await readErrorDetails(res);
+      return {
+        ok: false,
+        status: res.status,
+        reason: isQuotaMessage(res.status, code, message) ? 'quota_exceeded' : 'api_error',
+        code,
+        message,
+      };
+    }
     const data = await res.json();
     const id = data?.conversation?.id || '';
     return id ? { ok: true, id } : { ok: false, reason: 'missing_id' };

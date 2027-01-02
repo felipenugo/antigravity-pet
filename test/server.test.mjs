@@ -831,3 +831,109 @@ test('POST /api/quit requires auth and forwards restart flag to onCommand', asyn
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('POST /api/new-chat surfaces friendly quota_exceeded error instead of silent clipboard fallback', async () => {
+  const dir = makeTempDir();
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    initialLsEnv: { address: 'localhost:63890', csrfToken: 'tok-quota' },
+    fetch: async () => ({
+      ok: false,
+      status: 429,
+      text: async () => JSON.stringify({ code: 'RESOURCE_EXHAUSTED', message: 'Daily credits exhausted' }),
+    }),
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const res = await reqJson(`${base}/api/new-chat`, {
+      method: 'POST',
+      token: srv.token,
+      body: { text: 'Hello with no credits' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.ok, true);
+    assert.equal(res.json.mode, 'error');
+    assert.equal(res.json.code, 'quota_exceeded');
+    assert.match(res.json.error, /Out of credits or token limit reached/i);
+    assert.match(res.json.error, /Daily credits exhausted/i);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Stop hook formats MAX_TOKEN_BUDGET_EXCEEDED as friendly quota error', async () => {
+  const dir = makeTempDir();
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    await reqJson(`${base}/api/hook`, {
+      method: 'POST',
+      token: srv.token,
+      body: {
+        eventName: 'Stop',
+        payload: { conversationId: 'conv-quota', terminationReason: 'MAX_TOKEN_BUDGET_EXCEEDED' },
+      },
+    });
+    const s = srv.getPublicState().sessions.find((x) => x.id === 'conv-quota');
+    assert.equal(s.status, 'error');
+    assert.equal(s.statusText, 'Out of credits / quota');
+    assert.match(s.errorText, /Out of credits or token limit reached/i);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('quick-chat conversation that drops immediately to idle reports a clear error', async () => {
+  const dir = makeTempDir();
+  const srv = createPetServer({
+    port: 0,
+    configPath: path.join(dir, 'config.json'),
+    tokenPath: path.join(dir, 'token'),
+    quickChatCheckMs: 35,
+    initialLsEnv: { address: 'localhost:63891', csrfToken: 'tok-idle' },
+    fetch: async (url) => {
+      if (url.endsWith('/CreateConversation')) {
+        return { ok: true, status: 200, json: async () => ({ conversation: { id: 'conv-silent-fail' } }) };
+      }
+      if (url.endsWith('/GetConversation')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ conversation: { id: 'conv-silent-fail', state: { runState: 'RUN_STATE_IDLE' } } }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+  const port = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const created = await reqJson(`${base}/api/new-chat`, {
+      method: 'POST',
+      token: srv.token,
+      body: { text: 'Silent fail test' },
+    });
+    assert.equal(created.json.mode, 'created_conversation');
+    await new Promise((r) => setTimeout(r, 90));
+    const s = srv.getPublicState().sessions.find((x) => x.id === 'conv-silent-fail');
+    assert.equal(s.status, 'error');
+    assert.equal(s.statusText, 'Could not start chat');
+    assert.match(s.errorText, /credits\/tokens/i);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

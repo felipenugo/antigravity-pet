@@ -43,6 +43,7 @@ export interface PetSession {
   queuedFollowUp: string;
   acknowledged: boolean;
   isDemo: boolean;
+  createdViaPet?: boolean;
   startedAt: number;
   turnStartedAt: number;
   updatedAt: number;

@@ -305,6 +305,7 @@ async function stopRunningPet({ restart = true } = {}) {
     try {
       await fetch(`${apiBase}/api/health`, { signal: AbortSignal.timeout(400) });
     } catch {
+      await new Promise((r) => setTimeout(r, 600));
       return;
     }
   }

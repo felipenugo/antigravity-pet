@@ -265,10 +265,28 @@ body {
 .md-body p + p {
   margin-top: 4px;
 }
+.md-body.is-error {
+  background: rgba(242, 109, 125, 0.12);
+  border: 1px solid rgba(242, 109, 125, 0.35);
+  border-radius: 10px;
+  padding: 7px 9px;
+  color: #ffd0d6;
+}
 
 .reply-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 5px;
+}
+
+.mini-btn.primary-mini {
+  background: rgba(94, 156, 255, 0.18);
+  border-color: rgba(94, 156, 255, 0.42);
+  color: #cfe0ff;
+}
+.mini-btn.primary-mini:hover {
+  background: rgba(94, 156, 255, 0.28);
+  color: #ffffff;
 }
 
 .mini-btn {
