@@ -574,6 +574,8 @@ el.followupForm.addEventListener('submit', async (e) => {
     if (data.conversationId) selectedSessionId = data.conversationId;
     if (data.mode === 'created_conversation') {
       showToast('Started new chat');
+    } else if (data.mode === 'error') {
+      showToast(data.error || 'Could not start chat');
     } else if (data.mode === 'clipboard') {
       await window.petApi?.copyText(text);
       await window.petApi?.focusAntigravity();
@@ -597,6 +599,8 @@ el.followupForm.addEventListener('submit', async (e) => {
     await window.petApi?.copyText(text);
     await window.petApi?.focusAntigravity();
     showToast('Copied — paste in Antigravity chat');
+  } else if (data.mode === 'error') {
+    showToast(data.error || 'Could not start chat');
   } else if (data.mode === 'clipboard') {
     await window.petApi?.copyText(text);
     await window.petApi?.focusAntigravity();

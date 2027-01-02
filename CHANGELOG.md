@@ -3,6 +3,18 @@
 All notable changes to **Antigravity Pet** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.10.0] - 2027-01-02
+
+### Added
+
+- **Quick-chat quota & error UX:** when sending a message while out of credits/tokens (or when Antigravity silently fails to start a new chat), the comic speech bubble now briefly shows `Thinking…` and then displays a clear coral-tinted error message with an **Open Antigravity** button instead of doing nothing.
+- **API & hook quota detection:** `createConversation()` parses HTTP 429 / `RESOURCE_EXHAUSTED` / quota error bodies (`mode: 'error'`), `Stop` hooks recognize quota/credit/rate-limit termination reasons with friendly messages, and `scheduleQuickChatCheck()` catches pet-initiated chats that drop immediately to `RUN_STATE_IDLE` with no reply.
+- **Agent-friendly GitHub governance:** added `.github/CODEOWNERS` and configured a GitHub Repository Ruleset on `main` requiring PRs, Conventional PR titles, CI/test matrix, and CodeQL checks (with admin emergency bypass).
+
+### Fixed
+
+- **Reliable `antigravity-pet restart`:** added a brief settle delay after `/api/health` stops responding in `stopRunningPet()` so Electron finishes releasing its single-instance lock before the new process launches.
+
 ## [2.9.2] - 2026-12-29
 
 ### Added
